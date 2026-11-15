@@ -682,3 +682,17 @@ message SensorFrame {
 > **W6 补齐**：实体可声明 `dry_mass_kg/dry_com_m/dry_inertia/tank_com_m`；每步按剩余推进剂合成质量、质心（干重与贮箱质心加权）与惯量（平行轴定理），快照布局扩为 `64B id + 7×double + 姿态 4 + 角速度 3`（共 14×double），姿态已可回放。仍待：轮卸载（需控制分配）、快照 schema 版本号。
 > **W5/W6 收尾**：快照带 16 字节头（`@SRSP` + 版本 2 + 步长 + 实体数），`World::decode_header` 可校验；轮饱和后可由推力器卸载（`desaturation_torque_nm`，按 `mdot = τ/(Isp·g0)` 消耗推进剂并给本体等值反向力矩）；气动压心按攻角偏移（`aero_cp_arm_m`），攻角为零时回到对称压心。
 > **W7/W8 核心**：`srsp::core::sensing` 提供相机位姿（实体姿态 → eye/target/up）、轨道相机（yaw/pitch/distance）、LiDAR 环扫（球体求交 + 距离闸门 + 强度）、雷达距离-多普勒近似（RCS、径向速度）与鼠标射线拾取；渲染与传感器共用同一 `CameraPose`。W7 补齐：`capture_camera(view, scene, w, h)` 经 Qt 渲染器输出 RGBA8 帧（`CameraFrame`，接口不含 Qt 类型）；W8 补齐：Studio 支持拖拽旋转、滚轮缩放、点击拾取（状态栏显示实体），相机与 RHI/Qt 共用同一 `CameraView`。
+---
+
+## 13. Web 传输契约（扩展项，2026-11-15）
+
+Web 显示端不定义新的状态语义，只把既有四契约映射到网络：
+
+| 内核契约 | Web 映射 |
+|---|---|
+| Snapshot | WSS 二进制帧，布局与内核快照一致（16B 头 + 176B/实体） |
+| Command | WSS 文本帧，`(session, seq)` 幂等，带 `t_tai_ns` |
+| Subscription | `subscribe` 主题：`snapshot` / `events` / `sensors` |
+| Record | REST 下载 MCAP，服务端仍用既有 lock/replay 校验 |
+
+详细端点、错误码、背压与安全约束见 [13 Web 网关](13-web-gateway.md)。

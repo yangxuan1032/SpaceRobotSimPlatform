@@ -102,6 +102,7 @@
 | [10 VSCode 工作流](docs/10-vscode-workflow.md) | 任务、快捷键、可视化检查、快照冒烟 |
 | [11 模块总览](docs/11-module-overview.md) | 分层、模块职责、数据流、测试覆盖、能力矩阵、组件清单 |
 | [12 组件标准](docs/12-component-standard.md) | 组件五要素、11 类清单、清单文件、生命周期、扩展规则、装配 |
+| [13 Web 网关](docs/13-web-gateway.md) | **扩展项**：会话模型、REST/WSS 接口、快照帧、命令语义、插件上传、参数编辑、安全与配额 |
 
 ---
 
@@ -227,11 +228,11 @@ ctest --preset linux-gcc-debug
 
 组件化实施已过 W0–W9 核心，剩余工作：
 
-1. **打包与发布**：`.srpkg` 流程、Inno Setup/AppImage、发布门禁接入 CI；
-2. **W4.5 收尾**：天体作为运行时组件实例注册（当前为清单 + 解析函数）；
-3. **Studio 接线**：把 World 接入交互主流程（当前 `srsp-cli world` 为主）；
-4. **跨平台**：Clang / MSVC / Linux 验证与门禁；
-5. **触发型后置**：B1 心跳、B6 ABA、B7 Data Bus、B8 签名（按 `docs/07 §18` 触发条件）。
+1. **Web 显示端（扩展）**：`apps/gateway` 会话与数据接口、`web/` 浏览器视口、参数表单与插件管理（见 [13](docs/13-web-gateway.md)、`docs/07` B13–B16）；\n2. **打包与发布**：`.srpkg` 流程、Inno Setup/AppImage、发布门禁接入 CI；
+3. **W4.5 收尾**：天体作为运行时组件实例注册（当前为清单 + 解析函数）；
+4. **Studio 接线**：把 World 接入交互主流程（当前 `srsp-cli world` 为主）；
+5. **跨平台**：Clang / MSVC / Linux 验证与门禁；
+6. **触发型后置**：B1 心跳、B6 ABA、B7 Data Bus、B8 签名（按 `docs/07 §18` 触发条件）。
 
 ---
 
