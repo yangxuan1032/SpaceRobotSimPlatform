@@ -135,7 +135,7 @@ srsp_status PluginHost::load(std::string_view library_path, srsp_error* err) noe
 
   library_ = handle;
   plugin_ = plugin;
-  plugin_id_.clear();
+  plugin_id_ = plugin->id != nullptr ? plugin->id : "";
   initialized_ = false;
   return SRSP_OK;
 }

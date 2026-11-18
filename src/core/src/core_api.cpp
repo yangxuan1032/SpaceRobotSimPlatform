@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -31,8 +32,8 @@ struct srsp_context {
   srsp::core::TimeService clock{1'000'000, 0};
   srsp::core::Diagnostics diagnostics;
   srsp::core::Scheduler scheduler{clock, &diagnostics};
-  std::unique_ptr<srsp::core::PluginHost> host;
-  bool plugin_loaded = false;
+  std::vector<std::unique_ptr<srsp::core::PluginHost>> hosts;
+  std::map<std::string, std::size_t> plugin_index;
   struct Subscription {
     uint64_t token = 0;
     std::string topic;
@@ -244,7 +245,6 @@ SRSP_CORE_API srsp_status SRSP_CALL srsp_context_create(const srsp_context_confi
       }
     }
   }
-  ctx->host = std::make_unique<srsp::core::PluginHost>(make_services(ctx));
   *out = ctx;
   return SRSP_OK;
 }
@@ -284,22 +284,28 @@ SRSP_CORE_API srsp_status SRSP_CALL srsp_load_plugin(srsp_context* ctx, srsp_str
     set_error(err, SRSP_E_INVALID_ARGUMENT, "context is null");
     return SRSP_E_INVALID_ARGUMENT;
   }
-  if (ctx->plugin_loaded) {
-    set_error(err, SRSP_E_INVALID_STATE, "a plugin is already loaded");
-    return SRSP_E_INVALID_STATE;
-  }
-  srsp_status status = ctx->host->load(
+  auto host = std::make_unique<srsp::core::PluginHost>(make_services(ctx));
+  srsp_status status = host->load(
       std::string_view(library_path.data != nullptr ? library_path.data : "", library_path.size),
       err);
   if (status != SRSP_OK) {
     return status;
   }
-  status = ctx->host->init(srsp_str{}, err);
+  const std::string id = host->plugin_id();
+  if (!id.empty() && ctx->plugin_index.find(id) != ctx->plugin_index.end()) {
+    host->unload();
+    static thread_local std::string message;
+    message = "plugin \x27" + id + "\x27 is already loaded";
+    set_error(err, SRSP_E_INVALID_STATE, message.c_str());
+    return SRSP_E_INVALID_STATE;
+  }
+  status = host->init(srsp_str{}, err);
   if (status != SRSP_OK) {
-    ctx->host->unload();
+    host->unload();
     return status;
   }
-  ctx->plugin_loaded = true;
+  ctx->plugin_index[id] = ctx->hosts.size();
+  ctx->hosts.push_back(std::move(host));
   return SRSP_OK;
 }
 
@@ -308,12 +314,15 @@ SRSP_CORE_API srsp_status SRSP_CALL srsp_unload_plugin(srsp_context* ctx, srsp_e
     set_error(err, SRSP_E_INVALID_ARGUMENT, "context is null");
     return SRSP_E_INVALID_ARGUMENT;
   }
-  if (!ctx->plugin_loaded) {
+  if (ctx->hosts.empty()) {
     set_error(err, SRSP_E_NOT_READY, "no plugin is loaded");
     return SRSP_E_NOT_READY;
   }
-  ctx->host->unload();
-  ctx->plugin_loaded = false;
+  for (auto& host : ctx->hosts) {
+    host->unload();
+  }
+  ctx->hosts.clear();
+  ctx->plugin_index.clear();
   return SRSP_OK;
 }
 
@@ -340,7 +349,7 @@ SRSP_CORE_API srsp_status SRSP_CALL srsp_step(srsp_context* ctx, uint64_t steps,
     set_error(err, SRSP_E_INVALID_ARGUMENT, "context is null");
     return SRSP_E_INVALID_ARGUMENT;
   }
-  if (!ctx->plugin_loaded) {
+  if (ctx->hosts.empty()) {
     set_error(err, SRSP_E_NOT_READY, "no plugin is loaded");
     return SRSP_E_NOT_READY;
   }
@@ -401,13 +410,12 @@ SRSP_CORE_API srsp_status SRSP_CALL srsp_plugin_identity(srsp_context* ctx, srsp
   }
   out->data = nullptr;
   out->size = 0;
-  if (!ctx->plugin_loaded || ctx->host == nullptr) {
+  if (ctx->hosts.empty()) {
     set_error(err, SRSP_E_INVALID_STATE, "no plugin is loaded");
     return SRSP_E_INVALID_STATE;
   }
-
-  const srsp_plugin_v1* plugin = ctx->host->plugin();
-  const std::string id = ctx->host->plugin_id();
+  const srsp_plugin_v1* plugin = ctx->hosts.front()->plugin();
+  const std::string id = ctx->hosts.front()->plugin_id();
   const std::string version =
       plugin != nullptr && plugin->version != nullptr ? plugin->version : "";
   const std::string identity =
@@ -427,16 +435,25 @@ SRSP_CORE_API srsp_status SRSP_CALL srsp_plugin_identity(srsp_context* ctx, srsp
 SRSP_CORE_API srsp_status SRSP_CALL srsp_plugin_call(srsp_context* ctx, srsp_str plugin_id,
                                                      srsp_str method, srsp_bytes request,
                                                      srsp_buffer* response, srsp_error* err) {
-  (void)plugin_id;  // M0: a single loaded plugin; multi-plugin routing in M1.
   if (ctx == nullptr) {
     set_error(err, SRSP_E_INVALID_ARGUMENT, "context is null");
     return SRSP_E_INVALID_ARGUMENT;
   }
-  if (!ctx->plugin_loaded) {
+  if (ctx->hosts.empty()) {
     set_error(err, SRSP_E_NOT_READY, "no plugin is loaded");
     return SRSP_E_NOT_READY;
   }
-  return ctx->host->call(method, request, response, err);
+  std::size_t index = 0;
+  if (plugin_id.data != nullptr && plugin_id.size > 0) {
+    const std::string id(plugin_id.data, static_cast<std::size_t>(plugin_id.size));
+    const auto it = ctx->plugin_index.find(id);
+    if (it == ctx->plugin_index.end()) {
+      set_error(err, SRSP_E_NOT_FOUND, "plugin is not loaded");
+      return SRSP_E_NOT_FOUND;
+    }
+    index = it->second;
+  }
+  return ctx->hosts[index]->call(method, request, response, err);
 }
 
 }  // extern "C"

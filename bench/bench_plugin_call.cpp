@@ -40,7 +40,7 @@ int main() {
 
   const std::string method = "core.ping";
   const srsp_str method_str{method.c_str(), method.size()};
-  const std::string id = "org.srsp.hello";
+  const std::string id = "org.srsp.examples.hello";
   const srsp_str id_str{id.c_str(), id.size()};
 
   constexpr int kIterations = 20000;

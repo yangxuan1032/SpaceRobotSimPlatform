@@ -42,3 +42,18 @@ if(SRSP_WARNINGS_AS_ERRORS)
   target_compile_options(srsp_hello_plugin PRIVATE -Werror)
   target_compile_options(srsp_hello_host PRIVATE -Werror)
 endif()
+add_library(srsp_second_plugin MODULE plugin_second.cpp)
+target_link_libraries(srsp_second_plugin PRIVATE SRSP::api)
+if(MINGW)
+  target_link_options(srsp_second_plugin PRIVATE -static-libgcc -static-libstdc++)
+endif()
+set_target_properties(srsp_second_plugin PROPERTIES
+  PREFIX ""
+  OUTPUT_NAME "srsp_second"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/org.srsp.examples.second/bin"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/org.srsp.examples.second/bin")
+if(MSVC)
+  target_compile_options(srsp_second_plugin PRIVATE /W4)
+else()
+  target_compile_options(srsp_second_plugin PRIVATE -Wall -Wextra -Wpedantic)
+endif()
