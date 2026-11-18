@@ -15,12 +15,25 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace srsp::core {
+
+/**
+ * @brief Integrates one entity for a step, replacing the built-in integrator.
+ *
+ * The mover
+ * receives the entity copy, the step length and the gravity sampled
+ * at the entity position.
+ * Returning false aborts the whole step without a
+ * commit. This is how a tree entity delegates to
+ * RigidBodyDynamics without the
+ * kernel depending on the dynamics library.
+ */
 
 /** @brief One entity's kinematic state; sorted by id inside a snapshot. */
 struct WorldEntity {
@@ -51,6 +64,17 @@ struct WorldEntity {
   double desaturation_torque_nm = 0.0;       ///< Thruster couple used to dump wheel momentum.
   double aero_cp_arm_m = 0.0;  ///< Half-chord arm; CP offset grows with angle of attack.
 };
+
+/**
+ * @brief Integrates one entity for a step, replacing the built-in integrator.
+ *
+ * The mover receives the entity copy, the step length and the gravity sampled
+ * at the entity position. Returning false aborts the whole step without a
+ * commit, which is how a tree entity delegates to RigidBodyDynamics without
+ * the kernel depending on the dynamics library.
+ */
+using EntityMover =
+    std::function<bool(WorldEntity*, double dt, const Vec3& gravity_m_s2, std::string* error)>;
 
 /** @brief A command applied at the start of the next step. */
 enum class WorldCommandKind : std::int32_t {
@@ -85,6 +109,12 @@ class World {
    * @return True when the entity was added.
    */
   bool add_entity(WorldEntity entity, std::string* error);
+
+  /** @brief Installs a mover for every entity without a per-entity override. */
+  void set_mover(EntityMover mover);
+
+  /** @brief Installs a mover for one entity id (replaces the global mover). */
+  void set_mover_for(std::string id, EntityMover mover);
 
   /** @brief Queues a command for the next step. */
   void push_command(WorldCommand command);
@@ -159,6 +189,8 @@ class World {
   std::vector<WorldEntity> entities_;
   std::vector<WorldCommand> pending_;
   std::optional<EnvironmentSpec> environment_;
+  EntityMover global_mover_;
+  std::map<std::string, EntityMover> movers_;
   SnapshotStore store_;
   std::uint64_t step_index_ = 0;
 };

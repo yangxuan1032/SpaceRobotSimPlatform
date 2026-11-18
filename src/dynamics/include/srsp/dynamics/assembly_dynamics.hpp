@@ -1,0 +1,84 @@
+/**
+ * @file assembly_dynamics.hpp
+ * @brief W6.5: adapts a compiled assembly to a World entity mover.
+ *
+ * The World owns entities and commits snapshots; the equations of motion stay
+ * in RigidBodyDynamics. This adapter holds q/v for one assembly, steps it with a
+ * uniform gravity vector and writes the floating base back into the entity.
+ */
+#ifndef SRSP_DYNAMICS_ASSEMBLY_DYNAMICS_HPP
+#define SRSP_DYNAMICS_ASSEMBLY_DYNAMICS_HPP
+
+#include <srsp/core/world.hpp>
+#include <srsp/dynamics/control.hpp>
+#include <srsp/dynamics/rigid_body.hpp>
+#include <srsp/model/srm.hpp>
+
+#include <array>
+#include <string>
+
+namespace srsp::dynamics {
+
+/** @brief One compiled assembly driven by the tree solver. */
+class AssemblyDynamics {
+ public:
+  /** @brief Builds the solver from a merged model (assembly output). */
+  explicit AssemblyDynamics(const srsp::model::Model& model);
+
+  [[nodiscard]] int nq() const noexcept { return nq_; }
+  [[nodiscard]] int nv() const noexcept { return nv_; }
+
+  /** @brief Mutable state for initialisation and inspection. */
+  [[nodiscard]] Eigen::VectorXd& q() noexcept { return q_; }
+  [[nodiscard]] Eigen::VectorXd& v() noexcept { return v_; }
+  [[nodiscard]] const Eigen::VectorXd& q() const noexcept { return q_; }
+  [[nodiscard]] const Eigen::VectorXd& v() const noexcept { return v_; }
+
+  /** @brief Selects the integrator (RK4 default, semi-implicit optional). */
+  void set_integrator(IntegratorKind kind) { dynamics_.set_integrator(kind); }
+
+  /**
+   * @brief Advances the assembly by @p dt with uniform gravity.
+   * @return False when the state becomes non-finite.
+   */
+  bool step(const std::array<double, 3>& gravity_m_s2, double dt, std::string* error);
+
+  /**
+   * @brief Installs a control law.
+   * @param law kPid is implemented; kLqr is reserved and returns false.
+   * @param gains Per-joint PID gains.
+   * @param targets Target joint positions (size = joint count).
+   * @return False for a reserved law.
+   */
+  bool set_control_law(ControlLaw law, PidGains gains, std::vector<double> targets);
+
+  /** @brief Replaces the joint targets without touching the law. */
+  void set_targets(std::vector<double> targets) { targets_ = std::move(targets); }
+
+  /** @brief Events produced by the most recent step. */
+  [[nodiscard]] const std::vector<ControlEvent>& events() const noexcept { return events_; }
+
+  /** @brief Currently active law. */
+  [[nodiscard]] ControlLaw control_law() const noexcept { return law_; }
+
+  /** @brief Writes the floating base pose/velocity into a world entity. */
+  void write_base(srsp::core::WorldEntity* entity) const;
+
+ private:
+  srsp::model::Model model_;
+  RigidBodyDynamics dynamics_;
+  Eigen::VectorXd q_;
+  Eigen::VectorXd v_;
+  int nq_ = 0;
+  int nv_ = 0;
+  ControlLaw law_ = ControlLaw::kNone;
+  std::vector<PidController> pids_;
+  std::vector<int> actuator_joint_;  ///< Joint index per actuator, -1 for non-joint.
+  std::vector<double> targets_;
+  std::vector<double> limits_;
+  std::vector<ControlEvent> events_;
+};
+
+}  // namespace srsp::dynamics
+
+#endif  // SRSP_DYNAMICS_ASSEMBLY_DYNAMICS_HPP

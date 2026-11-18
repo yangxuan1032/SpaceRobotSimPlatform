@@ -104,6 +104,14 @@ void World::set_environment(const EnvironmentSpec& spec) {
   environment_ = spec;
 }
 
+void World::set_mover(EntityMover mover) {
+  global_mover_ = std::move(mover);
+}
+
+void World::set_mover_for(std::string id, EntityMover mover) {
+  movers_[std::move(id)] = std::move(mover);
+}
+
 void World::sort_entities() {
   std::sort(entities_.begin(), entities_.end(),
             [](const WorldEntity& left, const WorldEntity& right) { return left.id < right.id; });
@@ -254,7 +262,25 @@ bool World::step(double dt, std::string* error) {
       }
       return false;
     }
-    if (!environment_.has_value()) {
+    const EntityMover* mover = nullptr;
+    if (const auto it = movers_.find(entity.id); it != movers_.end()) {
+      mover = &it->second;
+    } else if (global_mover_) {
+      mover = &global_mover_;
+    }
+    if (mover != nullptr) {
+      Vec3 gravity{};
+      if (environment_.has_value()) {
+        gravity = evaluate_environment(*environment_, entity.position_m).gravity_m_s2;
+      }
+      std::string mover_error;
+      if (!(*mover)(&entity, dt, gravity, &mover_error)) {
+        if (error != nullptr) {
+          *error = "entity '" + entity.id + "' mover failed: " + mover_error;
+        }
+        return false;
+      }
+    } else if (!environment_.has_value()) {
       const double thrust_acceleration = entity.thrust_n / entity.mass_kg;
       for (int axis = 0; axis < 3; ++axis) {
         const auto index = static_cast<std::size_t>(axis);

@@ -40,3 +40,15 @@ if(MSVC)
 else()
   target_compile_options(test_spatial PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+add_executable(test_assembly_dynamics test_assembly_dynamics.cpp)
+target_link_libraries(test_assembly_dynamics PRIVATE srsp_dynamics Catch2::Catch2WithMain)
+add_test(NAME unit.assembly_dynamics COMMAND test_assembly_dynamics)
+set_tests_properties(unit.assembly_dynamics PROPERTIES
+  TIMEOUT 120
+  ENVIRONMENT "SRSP_TEST_MODELS=${CMAKE_SOURCE_DIR}/examples/models")
+
+if(MSVC)
+  target_compile_options(test_assembly_dynamics PRIVATE /W4)
+else()
+  target_compile_options(test_assembly_dynamics PRIVATE -Wall -Wextra -Wpedantic)
+endif()
