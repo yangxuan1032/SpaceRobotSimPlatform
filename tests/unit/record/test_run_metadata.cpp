@@ -120,3 +120,44 @@ TEST_CASE("state hash is stable for identical states", "[replay]") {
   changed[2] += 1e-12;
   CHECK(srsp::record::hash_state(changed).to_hex() != srsp::record::hash_state(state).to_hex());
 }
+TEST_CASE("run metadata carries the force parameters", "[run_metadata]") {
+  auto metadata = sample();
+  metadata.force_models = "central+j2+third+srp+drag";
+  metadata.gravity_mu = 3.986004418e14;
+  metadata.atmosphere_rho0 = 1.225;
+  metadata.solar_flux_w_m2 = 1361.0;
+  const auto map = run_metadata_map(metadata);
+  CHECK(map.at("force_models") == "central+j2+third+srp+drag");
+  CHECK(std::stod(map.at("gravity_mu")) == metadata.gravity_mu);
+  CHECK(std::stod(map.at("atmosphere_rho0")) == metadata.atmosphere_rho0);
+  CHECK(std::stod(map.at("solar_flux_w_m2")) == metadata.solar_flux_w_m2);
+}
+
+TEST_CASE("replay rejects recordings without force parameters", "[run_metadata]") {
+  RunMetadata current = sample();
+  current.force_models = "central+srp";
+  current.gravity_mu = 3.986004418e14;
+
+  srsp::record::ChannelInfo channel;
+  channel.topic = "sim.state";
+  channel.message_encoding = "raw-f64";
+  channel.metadata = run_metadata_map(current);
+
+  const auto ok =
+      srsp::record::verify_against({channel}, current, srsp::record::ReplayPolicy::kStrict);
+  CHECK(ok.allowed);
+
+  auto legacy = channel;
+  legacy.metadata.erase("gravity_mu");
+  const auto missing =
+      srsp::record::verify_against({legacy}, current, srsp::record::ReplayPolicy::kStrict);
+  CHECK_FALSE(missing.allowed);
+  CHECK(missing.reason.find("gravity_mu") != std::string::npos);
+
+  auto changed = channel;
+  changed.metadata["force_models"] = "central";
+  const auto mismatch =
+      srsp::record::verify_against({changed}, current, srsp::record::ReplayPolicy::kStrict);
+  CHECK_FALSE(mismatch.allowed);
+  CHECK(mismatch.reason.find("force_models") != std::string::npos);
+}

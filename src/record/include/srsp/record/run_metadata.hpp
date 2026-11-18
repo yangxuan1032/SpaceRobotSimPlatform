@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+#include <cstdio>
+
 namespace srsp::record {
 
 /** @brief One resolved plugin pinned by a lock. */
@@ -58,14 +60,25 @@ struct RunMetadata {
   IntegratorTag integrator = IntegratorTag::kRk4;
   SolverTag solver = SolverTag::kComposite;
   EncodingTag encoding = EncodingTag::kRawF64;
-  std::string compiler;     ///< e.g. "GCC 16.1.0".
-  std::string build_flags;  ///< e.g. "-O2 -ffp-contract=off".
-  std::string plugin_lock;  ///< canonical_plugin_lock() output.
+  std::string compiler;               ///< e.g. "GCC 16.1.0".
+  std::string build_flags;            ///< e.g. "-O2 -ffp-contract=off".
+  std::string plugin_lock;            ///< canonical_plugin_lock() output.
+  std::string force_models = "none";  ///< Enabled models, e.g. "central+j2+srp".
+  double gravity_mu = 0.0;            ///< Central body gravitational parameter (m^3/s^2).
+  double atmosphere_rho0 = 0.0;       ///< Reference density at sea level (kg/m^3).
+  double solar_flux_w_m2 = 0.0;       ///< Solar flux at 1 AU (W/m^2).
 };
 
 /** @brief Digest of the canonical lock, as lower-case hex. */
 [[nodiscard]] inline std::string plugin_lock_hash(const std::string& canonical_lock) {
   return hash_bytes(canonical_lock.data(), canonical_lock.size()).to_hex();
+}
+
+/** @brief Formats a double so two runs with the same value produce the same text. */
+[[nodiscard]] inline std::string canonical_number(double value) {
+  char buffer[32]{};
+  const int written = std::snprintf(buffer, sizeof(buffer), "%.17g", value);
+  return written > 0 ? std::string(buffer, static_cast<std::size_t>(written)) : std::string();
 }
 
 /** @brief Builds the channel metadata map written for a recording. */
@@ -76,7 +89,11 @@ struct RunMetadata {
           {"encoding", to_string(metadata.encoding)},
           {"compiler", metadata.compiler},
           {"build_flags", metadata.build_flags},
-          {"plugin_lock_hash", plugin_lock_hash(metadata.plugin_lock)}};
+          {"plugin_lock_hash", plugin_lock_hash(metadata.plugin_lock)},
+          {"force_models", metadata.force_models},
+          {"gravity_mu", canonical_number(metadata.gravity_mu)},
+          {"atmosphere_rho0", canonical_number(metadata.atmosphere_rho0)},
+          {"solar_flux_w_m2", canonical_number(metadata.solar_flux_w_m2)}};
 }
 
 /** @brief Result of comparing a recording against the current run. */
