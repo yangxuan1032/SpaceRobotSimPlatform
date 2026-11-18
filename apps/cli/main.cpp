@@ -608,9 +608,14 @@ int run_world(const std::vector<std::string>& args) {
       std::fprintf(stderr, "error: cannot open '%s'\n", record_path.c_str());
       return kExitFailure;
     }
+    srsp::record::RunMetadata run;
+    run.integrator = srsp::record::IntegratorTag::kRk4;
+    run.force_models = "none";  // The CLI world does not configure an environment.
+    std::map<std::string, std::string> metadata{{"abi", "1"}};
+    for (const auto& [key, value] : srsp::record::run_metadata_map(run)) {
+      metadata[key] = value;
+    }
     const std::uint32_t schema = writer.add_schema("srsp.world.state/1", "raw-f64", "{}");
-    std::map<std::string, std::string> metadata{
-        {"abi", "1"}, {"integrator", "rk4"}, {"solver", "composite"}, {"encoding", "raw-f64"}};
     channel_id = writer.add_channel(schema, "sim.state", "raw-f64", metadata);
     recording = true;
   }
