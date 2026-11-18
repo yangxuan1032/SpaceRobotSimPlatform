@@ -54,6 +54,19 @@ Gate 'docs_check' {
     return $LASTEXITCODE -eq 0
 }
 
+
+Gate 'docs and cli counts agree' {
+    $total = (& ctest --preset $Preset -N 2>&1 | Select-String 'Total Tests') -replace '.*Total Tests:\s*', ''
+    $readme = Get-Content (Join-Path $root 'README.md') -Raw
+    $found = [regex]::Match($readme, '\*\*([0-9]+)/[0-9]+\*\*')
+    if (-not $found.Success) {
+        Write-Host 'README has no ctest count' -ForegroundColor Red
+        return $false
+    }
+    Write-Host "readme=$($found.Groups[1].Value) ctest=$total"
+    return ($found.Groups[1].Value.Trim() -eq $total.Trim())
+}
+
 Gate 'format_check' {
     & ctest --preset $Preset -R format_check
     return $LASTEXITCODE -eq 0

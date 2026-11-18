@@ -126,7 +126,7 @@ core ← bridge ← apps
 
 `core` 不得依赖任何上层；`render`/`record` 互不依赖；插件的 C ABI 只经由 `core_api.h`。
 
-## 5. 测试覆盖（当前 79 项）
+## 5. 测试覆盖（当前 81 项）
 
 | 模块 | 代表测试 |
 |---|---|
@@ -160,6 +160,10 @@ core ← bridge ← apps
 | 后端能力声明（`gpu`/`compute`/`max_viewports`） | `unit.capability_matrix` |
 | 组件清单/实体 ID/参数优先级 | `unit.component_manifest`、`integration.cli_component_valid`、`integration.cli_component_invalid` |
 | 装配编译/挂载校验 | `unit.assembly` |
+| 树实体经 World 委托动力学 | `unit.assembly_dynamics` |
+| 控制律/分配矩阵 | `unit.assembly_dynamics`（PID 收敛、B 矩阵等价、饱和） |
+| 多插件装载与路由 | `unit.multi_plugin` |
+| 回放力参数比对 | `unit.run_metadata` |
 | World 多实体/原子提交 | `unit.world` |
 | 环境采样/遮挡/二体传播/天体清单/SRP/梯度力矩 | `unit.environment` |
 | 传感器采样/相机位姿/拾取 | `unit.sensing` |

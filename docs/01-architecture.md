@@ -423,7 +423,7 @@ v1 支持**单进程内 N 个机器人**（起步 N ≤ 8）协同，跨进程/�
 |---|---|---|
 | 1 | 契约是唯一耦合面 | 能力寻址、`struct_size` 追加、纯 C ABI；schema 为语义真源 |
 | 2 | 策略化扩展 | `IntegratorKind`/`SolverKind`/`RendererKind`/`MeshSource`/`TransportKind`/`TimeSourceKind`/`FaultPolicy` 全部「枚举 + 默认档 + 保留档」 |
-| 3 | 证据链 | 61/61 测试、`bench_dynamics`（rk4 963 µs / semi 216 µs）、MuJoCo oracle 逐位一致 |
+| 3 | 证据链 | 81/81 测试、`bench_dynamics`（rk4 963 µs / semi 216 µs）、MuJoCo oracle 逐位一致 |
 | 4 | 诚实标注 | B2 订阅桩返回 `UNSUPPORTED`、kGltf 告警回退、permissions 仅边车、RHI 文字未绑定前不宣称支持 |
 | 5 | 命名空间隔离 | 各模型仅写自身 `<model>/`，跨模型只读引用 |
 
