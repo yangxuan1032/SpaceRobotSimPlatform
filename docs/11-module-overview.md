@@ -126,7 +126,7 @@ core ← bridge ← apps
 
 `core` 不得依赖任何上层；`render`/`record` 互不依赖；插件的 C ABI 只经由 `core_api.h`。
 
-## 5. 测试覆盖（当前 81 项）
+## 5. 测试覆盖（当前 84 项）
 
 | 模块 | 代表测试 |
 |---|---|
@@ -162,13 +162,18 @@ core ← bridge ← apps
 | 装配编译/挂载校验 | `unit.assembly` |
 | 树实体经 World 委托动力学 | `unit.assembly_dynamics` |
 | 控制律/分配矩阵 | `unit.assembly_dynamics`（PID 收敛、B 矩阵等价、饱和） |
-| 多插件装载与路由 | `unit.multi_plugin` |
+| 多插件装载、路由与故障隔离 | `unit.multi_plugin` |
 | 回放力参数比对 | `unit.run_metadata` |
+| 天体清单实例化 | `unit.world`（槽位、光照/引力生效、非法清单拒绝） |
+| World 重置与重放 | `unit.world`（reset 后可从 0 重放） |
+| 包布局与哈希自检 | `integration.package_layout` |
+| 装配体 + 控制律命令行闭环 | `integration.cli_world_assembly*` |
+| Studio 经 World 推进 | `visual.snapshot_*`（时间轴/状态走 World mover） |
 | World 多实体/原子提交 | `unit.world` |
 | 环境采样/遮挡/二体传播/天体清单/SRP/梯度力矩 | `unit.environment` |
 | 传感器采样/相机位姿/拾取 | `unit.sensing` |
 | 相机成像（RGBA 帧） | `unit.camera_capture` |
-| World 每步性能（16 实体 + J2/三体/SRP/阻力） | `bench.world`（Debug 50.9 µs，p95 54 µs；性能门用 Release） |
+| World 每步性能（16 实体 + J2/三体/SRP/阻力） | `bench.world`（Release 8.0 µs，p95 8.6 µs；Debug 50.9 µs） |
 | World→订阅→录制链路 | `integration.cli_world`、`integration.cli_world_record`、`integration.cli_world_record_inspect` |
 | 地球 + 星空 | `visual.snapshot_qt`、`unit.render_rhi_gltf`（星空：`unit.render_rhi_gltf` 空场景用例） |
 | box / 球体分发 | `unit.render_qt_mesh`、`unit.render_rhi_gltf` |

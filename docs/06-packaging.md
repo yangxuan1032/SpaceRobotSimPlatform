@@ -343,7 +343,32 @@ tag v1.0.0
 
 一键执行：`pwsh -File tools/ci/release_gate.ps1`（失败时列出具体门并返回非零）。
 
-基线记录（2026-11-11，UCRT64 Debug）：`bench_dynamics semi` 216 µs、`bench_world` 50.9 µs（p95 54 µs）、`ctest` 79/79。
+基线记录（2026-11-28，UCRT64 **Release**）：`bench_dynamics semi` 243.2 µs、`bench_world` 8.0 µs（p95 8.6 µs）、`ctest` 84/84（Debug 与 Release 均通过）。
 
 **禁止**为通过门禁而放宽阈值或跳过测试；阈值调整需单独提案并记录理由。
 > **性能门必须用 Release 预设**：Debug 构建未优化，`bench_dynamics` 实测约 24.5 ms，不代表真实性能；`tools/ci/release_gate.ps1` 在缺少 `win-ucrt64-release` 构建时跳过性能门并提示配置命令，而不是把 Debug 数字当作失败。
+## 打包脚本（2026-11-22）
+
+```powershell
+pwsh -File tools/packaging/Pack-Srsp.ps1 `
+  -BuildDir deepseek/Temp/build/win-ucrt64-release `
+  -OutDir dist -Version 0.1.0 -Check
+```
+
+产物：`dist/srsp-<version>-win64.zip`，内含两个应用、`plugins/`、`examples/`、`docs/` 与 `srsp-package.json`（每文件 SHA-256、版本、提交号）。
+
+- 包是**可重定位**的：清单内路径均为相对路径；
+- `-Check` 会逐文件复核哈希，任一不符即失败；
+- Qt 与 MinGW 运行库由 `windeployqt` + 同前缀 DLL 收集（`-SkipQt` 可跳过）；
+- `integration.package_layout` 在每次 `ctest` 中执行同一脚本并自检。
+## 安装器（模板）
+
+`tools/packaging/srsp.iss` 是 Inno Setup 6 模板，直接使用上一节生成的 `stage/`：
+
+```powershell
+iscc tools/packaging/srsp.iss /DStageDir=dist\stage /DVersion=0.1.0
+```
+
+产物：`dist/srsp-<version>-win64-setup.exe`。
+
+**状态：未验证。** 构建机未安装 Inno Setup，模板未在 CI 中执行，发布前需手工跑一次并检查安装/卸载/快捷方式。Release 包实测为 **14.71 MB / 48 项**（Debug 为 28.42 MB）。

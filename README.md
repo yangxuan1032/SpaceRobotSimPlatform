@@ -3,9 +3,9 @@
 面向在轨服务、目标捕获、舱外装配与遥操作训练的空间机器人可视化仿真软件。
 采用 **平台 + 插件** 架构：机器人模型、动力学、空间环境、传感器、渲染与控制器以**版本化契约**协作，可独立分发与替换。
 
-> **当前状态（2026-11-11）**：架构基线 v0.1；`ctest` **81/81**（Windows UCRT64 已验证）。
-> 组件化实施 W0–W9 核心已完成：组件清单与装配、多实体 World（原子快照）、天体环境与轨道、摄动力与姿态、推进/质量时变、传感器调度与相机、发布门禁。
-> 规划与追溯见 [12 组件标准](docs/12-component-standard.md) 与 [01 §10](docs/01-architecture.md)。
+> **当前状态（2026-11-28）**：架构基线 v0.1；`ctest` **84/84**，Debug 与 Release 均通过。
+> 组件化 Stage I/II 已收口：组件清单与装配、多实体 World（原子快照）、动力学统一（树实体委托）、控制律与分配、天体实例、多插件装载与故障隔离、回放力参数、Studio 经 World 推进、Release 性能门（semi 243 µs / world 8.2 µs）。
+> 规划与追溯见 [12 组件标准](docs/12-component-standard.md)、[01 §11](docs/01-architecture.md) 与 [03 实施计划](../../deepseek/Architecture-Redesign/03-implementation-plan.md)（模型本地）。
 
 ---
 
@@ -176,6 +176,8 @@ ctest --preset win-ucrt64-debug
 |---|---|
 | `srsp-cli component validate examples/components/earth.component.json` | 校验组件清单 |
 | `srsp-cli world --steps 100 --record state.mcap` | 多实体世界步进 + 录制 |
+| `srsp-cli world --model examples/models/arm6.srm.json --law pid --target 0.2` | 装配体经 World 推进 + PID 控制 |
+| `pwsh -File tools/packaging/Pack-Srsp.ps1 -BuildDir <release> -OutDir dist -Version 0.1.0 -Check` | 可重定位打包 + 哈希自检 |
 | `srsp-cli inspect state.mcap` | 查看录制通道与元数据 |
 | `srsp-cli soak --plugin <dll> --workload step --minutes 1` | 插件压力 |
 | `srsp-studio --snapshot out.png --renderer rhi` | 离屏快照 |
@@ -204,9 +206,11 @@ ctest --preset linux-gcc-debug
 
 | 项 | 状态 |
 |---|---|
-| GCC（MSYS2 UCRT64，Debug） | ✅ **唯一已验证基线**：构建 + `ctest` **81/81** |
+| GCC（MSYS2 UCRT64，Debug） | ✅ 构建 + `ctest` **84/84** |
+| GCC（MSYS2 UCRT64，Release） | ✅ 构建 + `ctest` **84/84**；`release_gate` 含性能门 PASSED |
 | 可视化后端 | ✅ Qt（软件）与 RHI（D3D11）均实测出图；无 GPU 时 RHI 快照 SKIP |
-| 性能基准 | ⚠️ 必须用 **Release** 预设；Debug 下 `bench_dynamics` 约 24.5 ms，不作判定 |
+| 性能（Release） | ✅ `bench_dynamics semi` 243 µs（≤300）、`bench_world` 8.2 µs（≤1000） |
+| 打包 | ✅ Release 包 14.71 MB / 48 项，哈希自检通过；安装器模板未验证 |
 | Clang / CLANG64 / MSVC / Linux | ⚠️ 本轮未验证 —— 不宣称通过 |
 | 文档与格式门 | ✅ `docs_check`、`format_check` 通过 |
 
@@ -226,13 +230,12 @@ ctest --preset linux-gcc-debug
 
 ## 10. 下一步
 
-组件化实施已过 W0–W9 核心，剩余工作：
+Stage I（W6.5–W6.8）与 Stage II 主体已完成，剩余工作：
 
-1. **Web 显示端（扩展）**：`apps/gateway` 会话与数据接口、`web/` 浏览器视口、参数表单与插件管理（见 [13](docs/13-web-gateway.md)、`docs/07` B13–B16）；\n2. **打包与发布**：`.srpkg` 流程、Inno Setup/AppImage、发布门禁接入 CI；
-3. **W4.5 收尾**：天体作为运行时组件实例注册（当前为清单 + 解析函数）；
-4. **Studio 接线**：把 World 接入交互主流程（当前 `srsp-cli world` 为主）；
-5. **跨平台**：Clang / MSVC / Linux 验证与门禁；
-6. **触发型后置**：B1 心跳、B6 ABA、B7 Data Bus、B8 签名（按 `docs/07 §18` 触发条件）。
+1. **D1 收尾**：安装器 `srsp.iss` 未验证、干净机器未验证；
+2. **Web 显示端（扩展，门控）**：`apps/gateway` 会话与数据接口、`web/` 浏览器视口、参数表单与插件管理（见 [13](docs/13-web-gateway.md)、`docs/07` B13–B16）；
+3. **跨平台**：Clang / MSVC / Linux 验证与门禁；
+4. **触发型后置**：B1 边车心跳、B6 ABA、B7 Data Bus、B8 签名（按 `docs/07 §18` 触发条件）。
 
 ---
 
