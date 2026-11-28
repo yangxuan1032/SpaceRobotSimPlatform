@@ -13,6 +13,7 @@
 #include <srsp/core/trust.hpp>
 #include <srsp/core/world.hpp>
 #include <srsp/core_api.h>
+#include <srsp/dynamics/assembly_dynamics.hpp>
 #include <srsp/model/component.hpp>
 #include <srsp/record/lockfile.hpp>
 #include <srsp/record/mcap.hpp>
@@ -572,6 +573,9 @@ int run_world(const std::vector<std::string>& args) {
   int steps = 100;
   double dt = 0.01;
   std::string record_path;
+  std::string model_path;
+  std::string law = "none";
+  double target = 0.0;
   for (std::size_t i = 2; i + 1 < args.size(); ++i) {
     if (args[i] == "--steps") {
       steps = std::atoi(args[i + 1].c_str());
@@ -579,10 +583,20 @@ int run_world(const std::vector<std::string>& args) {
       dt = std::atof(args[i + 1].c_str());
     } else if (args[i] == "--record") {
       record_path = args[i + 1];
+    } else if (args[i] == "--model") {
+      model_path = args[i + 1];
+    } else if (args[i] == "--law") {
+      law = args[i + 1];
+    } else if (args[i] == "--target") {
+      target = std::atof(args[i + 1].c_str());
     }
   }
   if (steps <= 0) {
     std::fprintf(stderr, "error: --steps must be positive\n");
+    return kExitFailure;
+  }
+  if (law != "none" && law != "pid") {
+    std::fprintf(stderr, "error: --law must be none or pid\n");
     return kExitFailure;
   }
 
@@ -598,6 +612,45 @@ int run_world(const std::vector<std::string>& args) {
   if (!world.add_entity(satellite, &error) || !world.add_entity(probe, &error)) {
     std::fprintf(stderr, "error: %s\n", error.c_str());
     return kExitFailure;
+  }
+
+  // Optional assembly: the World delegates its step to RigidBodyDynamics.
+  std::unique_ptr<srsp::dynamics::AssemblyDynamics> assembly;
+  if (!model_path.empty()) {
+    const auto loaded = srsp::model::load_from_file(model_path);
+    if (!loaded.ok()) {
+      std::fprintf(stderr, "error: cannot load model '%s'\n", model_path.c_str());
+      return kExitFailure;
+    }
+    assembly = std::make_unique<srsp::dynamics::AssemblyDynamics>(loaded.model);
+    if (law == "pid") {
+      std::vector<double> targets(loaded.model.joints.size(), 0.0);
+      if (!targets.empty()) {
+        targets[0] = target;
+      }
+      if (!assembly->set_control_law(srsp::dynamics::ControlLaw::kPid,
+                                     srsp::dynamics::PidGains{40.0, 1.0, 5.0}, targets)) {
+        std::fprintf(stderr, "error: control law rejected\n");
+        return kExitFailure;
+      }
+    }
+    srsp::core::WorldEntity robot;
+    robot.id = "entity/assembly";
+    robot.attitude = {0.0, 0.0, 0.0, 1.0};
+    if (!world.add_entity(robot, &error)) {
+      std::fprintf(stderr, "error: %s\n", error.c_str());
+      return kExitFailure;
+    }
+    world.set_mover_for(
+        "entity/assembly", [&assembly](srsp::core::WorldEntity* current, double step_dt,
+                                       const srsp::core::Vec3& gravity, std::string* mover_error) {
+          if (!assembly->step({gravity[0], gravity[1], gravity[2]}, step_dt, mover_error)) {
+            return false;
+          }
+          assembly->write_base(current);
+          return true;
+        });
+    std::printf("assembly nq=%d nv=%d law=%s\n", assembly->nq(), assembly->nv(), law.c_str());
   }
 
   srsp::record::McapWriter writer;

@@ -106,3 +106,18 @@ set_tests_properties(integration.cli_world_record_inspect PROPERTIES
   TIMEOUT 30
   DEPENDS integration.cli_world_record
   PASS_REGULAR_EXPRESSION "channels=1")
+# W6.5/W6.6: an assembly steps through the World mover, optionally under PID.
+add_test(NAME integration.cli_world_assembly
+  COMMAND srsp_cli world --model "${CMAKE_SOURCE_DIR}/examples/models/arm6.srm.json"
+          --steps 50 --law pid --target 0.2
+          --record "${CMAKE_CURRENT_BINARY_DIR}/assembly.mcap")
+set_tests_properties(integration.cli_world_assembly PROPERTIES
+  TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "assembly nq=13 nv=12 law=pid")
+
+add_test(NAME integration.cli_world_assembly_inspect
+  COMMAND srsp_cli inspect "${CMAKE_CURRENT_BINARY_DIR}/assembly.mcap")
+set_tests_properties(integration.cli_world_assembly_inspect PROPERTIES
+  TIMEOUT 30
+  DEPENDS integration.cli_world_assembly
+  PASS_REGULAR_EXPRESSION "channels=1")
