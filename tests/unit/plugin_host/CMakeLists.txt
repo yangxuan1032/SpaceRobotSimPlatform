@@ -56,11 +56,11 @@ if(TARGET srsp_core AND TARGET srsp_hello_plugin)
     TIMEOUT 60
     ENVIRONMENT "SRSP_TEST_PLUGIN=$<TARGET_FILE:srsp_hello_plugin>")
 endif()
-if(TARGET srsp_core AND TARGET srsp_hello_plugin AND TARGET srsp_second_plugin)
+if(TARGET srsp_core AND TARGET srsp_hello_plugin AND TARGET srsp_second_plugin AND TARGET srsp_failing_plugin)
   add_executable(test_multi_plugin test_multi_plugin.cpp)
   target_link_libraries(test_multi_plugin PRIVATE srsp_core Catch2::Catch2WithMain)
   add_test(NAME unit.multi_plugin COMMAND test_multi_plugin)
   set_tests_properties(unit.multi_plugin PROPERTIES
     TIMEOUT 60
-    ENVIRONMENT "SRSP_TEST_PLUGIN=$<TARGET_FILE:srsp_hello_plugin>;SRSP_TEST_PLUGIN2=$<TARGET_FILE:srsp_second_plugin>")
+    ENVIRONMENT "SRSP_TEST_PLUGIN=$<TARGET_FILE:srsp_hello_plugin>;SRSP_TEST_PLUGIN2=$<TARGET_FILE:srsp_second_plugin>;SRSP_TEST_PLUGIN3=$<TARGET_FILE:srsp_failing_plugin>")
 endif()

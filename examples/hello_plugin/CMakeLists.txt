@@ -57,3 +57,18 @@ if(MSVC)
 else()
   target_compile_options(srsp_second_plugin PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+add_library(srsp_failing_plugin MODULE plugin_failing.cpp)
+target_link_libraries(srsp_failing_plugin PRIVATE SRSP::api)
+if(MINGW)
+  target_link_options(srsp_failing_plugin PRIVATE -static-libgcc -static-libstdc++)
+endif()
+set_target_properties(srsp_failing_plugin PROPERTIES
+  PREFIX ""
+  OUTPUT_NAME "srsp_failing"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/org.srsp.examples.failing/bin"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/org.srsp.examples.failing/bin")
+if(MSVC)
+  target_compile_options(srsp_failing_plugin PRIVATE /W4)
+else()
+  target_compile_options(srsp_failing_plugin PRIVATE -Wall -Wextra -Wpedantic)
+endif()

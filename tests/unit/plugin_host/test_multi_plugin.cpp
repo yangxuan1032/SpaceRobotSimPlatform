@@ -69,3 +69,32 @@ TEST_CASE("two plugins load and route independently", "[multi_plugin]") {
   CHECK(call(ctx, "org.srsp.examples.hello", "core.ping", &payload, &err) == SRSP_OK);
   srsp_context_destroy(ctx);
 }
+TEST_CASE("a failing plugin does not disturb the loaded ones", "[multi_plugin]") {
+  const char* hello = std::getenv("SRSP_TEST_PLUGIN");
+  const char* second = std::getenv("SRSP_TEST_PLUGIN2");
+  const char* failing = std::getenv("SRSP_TEST_PLUGIN3");
+  REQUIRE(hello != nullptr);
+  REQUIRE(second != nullptr);
+  REQUIRE(failing != nullptr);
+
+  srsp_context_config config{};
+  config.struct_size = sizeof(srsp_context_config);
+  srsp_context* ctx = nullptr;
+  srsp_error err{};
+  REQUIRE(srsp_context_create(&config, &ctx, &err) == SRSP_OK);
+  REQUIRE(srsp_load_plugin(ctx, srsp_str{hello, std::strlen(hello)}, &err) == SRSP_OK);
+
+  // The failing plugin is rejected after its load, and the first stays usable.
+  CHECK(srsp_load_plugin(ctx, srsp_str{failing, std::strlen(failing)}, &err) != SRSP_OK);
+  std::string payload;
+  CHECK(call(ctx, "org.srsp.examples.hello", "core.ping", &payload, &err) == SRSP_OK);
+
+  // A second healthy plugin still loads after the failure.
+  REQUIRE(srsp_load_plugin(ctx, srsp_str{second, std::strlen(second)}, &err) == SRSP_OK);
+  payload.clear();
+  CHECK(call(ctx, "org.srsp.examples.second", "core.ping", &payload, &err) == SRSP_OK);
+  CHECK(payload.find("\"second\":true") != std::string::npos);
+
+  REQUIRE(srsp_unload_plugin(ctx, &err) == SRSP_OK);
+  srsp_context_destroy(ctx);
+}
