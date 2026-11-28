@@ -120,6 +120,7 @@ StudioWindow::StudioWindow(QtRenderer* renderer, const srsp::model::Model& model
   v_ = Eigen::VectorXd::Zero(dynamics_->nv());
   tau_ = Eigen::VectorXd::Zero(dynamics_->nv());
 
+  initialize_world();
   setWindowTitle(QStringLiteral("SRSP Studio"));
   build_panels();
   update_scene();
@@ -191,11 +192,50 @@ void StudioWindow::build_panels() {
   statusBar()->showMessage(QStringLiteral("model: %1").arg(QString::fromStdString(model_->name)));
 }
 
+void StudioWindow::initialize_world() {
+  srsp::core::WorldEntity entity;
+  entity.id = "entity/model";
+  entity.mass_kg = 1.0;
+  for (int axis = 0; axis < 3; ++axis) {
+    entity.position_m[static_cast<std::size_t>(axis)] = q_[axis];
+    entity.velocity_m_s[static_cast<std::size_t>(axis)] = v_[axis];
+  }
+  for (int axis = 0; axis < 4; ++axis) {
+    entity.attitude[static_cast<std::size_t>(axis)] = q_[3 + axis];
+  }
+  entity.omega_body_rad_s = {v_[3], v_[4], v_[5]};
+  std::string error;
+  if (!world_.add_entity(entity, &error)) {
+    statusBar()->showMessage(QString::fromStdString("world: " + error));
+    return;
+  }
+  world_.set_mover_for("entity/model", [this](srsp::core::WorldEntity* current, double dt,
+                                              const srsp::core::Vec3&, std::string*) {
+    const auto joints = static_cast<Eigen::Index>(model_->joints.size());
+    for (Eigen::Index i = 0; i < joints && 6 + i < tau_.size(); ++i) {
+      tau_[6 + i] = world_.joint_torque("entity/model", static_cast<std::size_t>(i));
+    }
+    dynamics_->step(&q_, &v_, tau_, dt);
+    for (int axis = 0; axis < 3; ++axis) {
+      current->position_m[static_cast<std::size_t>(axis)] = q_[axis];
+      current->velocity_m_s[static_cast<std::size_t>(axis)] = v_[axis];
+    }
+    for (int axis = 0; axis < 4; ++axis) {
+      current->attitude[static_cast<std::size_t>(axis)] = q_[3 + axis];
+    }
+    current->omega_body_rad_s = {v_[3], v_[4], v_[5]};
+    return true;
+  });
+}
 void StudioWindow::advance(int steps) {
   for (int i = 0; i < steps; ++i) {
-    dynamics_->step(&q_, &v_, tau_, kStepSeconds);
-    ++steps_;
+    std::string error;
+    if (!world_.step(kStepSeconds, &error)) {
+      statusBar()->showMessage(QString::fromStdString("step failed: " + error));
+      break;
+    }
   }
+  steps_ = static_cast<long long>(world_.step_index());
   timeline_->setValue(static_cast<int>(steps_ % 60001));
   step_label_->setText(
       QStringLiteral("t = %1 s").arg(static_cast<double>(steps_) * kStepSeconds, 0, 'f', 3));
@@ -214,6 +254,8 @@ void StudioWindow::on_timeline_moved(int value) {
   q_ = dynamics_->neutral_configuration();
   v_.setZero();
   steps_ = 0;
+  world_.reset();
+  initialize_world();
   advance(value);
 }
 

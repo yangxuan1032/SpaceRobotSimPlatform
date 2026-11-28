@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstring>
 
+#include <cstdio>
+
 namespace srsp::core {
 
 namespace {
@@ -100,8 +102,69 @@ bool all_finite(const std::array<double, 3>& values) {
 
 World::World(std::size_t retained_snapshots) : store_(retained_snapshots) {}
 
+bool World::add_celestial(const std::string& json_text, std::string* error) {
+  CelestialBody body;
+  std::string parse_error;
+  if (!celestial_from_manifest(json_text, &body, &parse_error)) {
+    if (error != nullptr) {
+      *error = parse_error;
+    }
+    return false;
+  }
+  if (!environment_.has_value()) {
+    environment_.emplace();
+  }
+  const auto has_role = [&body](const char* role) {
+    return body.id == role || body.id.find(role) != std::string::npos;
+  };
+  if (has_role("sun")) {
+    body.id = "sun";
+    environment_->sun = body;
+    celestial_set_[0] = true;
+  } else if (has_role("earth")) {
+    body.id = "earth";
+    environment_->earth = body;
+    celestial_set_[1] = true;
+  } else if (has_role("moon")) {
+    body.id = "moon";
+    environment_->moon = body;
+    celestial_set_[2] = true;
+  } else {
+    if (error != nullptr) {
+      *error = "unsupported celestial body \x27" + body.id + "\x27";
+    }
+    return false;
+  }
+  return true;
+}
+
+const CelestialBody* World::celestial(std::size_t index) const {
+  if (!environment_.has_value() || index >= 3 || !celestial_set_[index]) {
+    return nullptr;
+  }
+  if (index == 0) {
+    return &environment_->sun;
+  }
+  return index == 1 ? &environment_->earth : &environment_->moon;
+}
+void World::reset() {
+  entities_.clear();
+  pending_.clear();
+  joint_torques_.clear();
+  step_index_ = 0;
+}
+double World::joint_torque(const std::string& entity, std::size_t joint) const {
+  const auto entity_it = joint_torques_.find(entity);
+  if (entity_it == joint_torques_.end()) {
+    return 0.0;
+  }
+  const auto joint_it = entity_it->second.find(joint);
+  return joint_it == entity_it->second.end() ? 0.0 : joint_it->second;
+}
+
 void World::set_environment(const EnvironmentSpec& spec) {
   environment_ = spec;
+  celestial_set_ = {true, true, true};
 }
 
 void World::set_mover(EntityMover mover) {
@@ -247,6 +310,16 @@ bool World::step(double dt, std::string* error) {
         return false;
       }
       it->thrust_n = command.value;
+      continue;
+    }
+    if (command.kind == WorldCommandKind::kJointTorque) {
+      if (!std::isfinite(command.value)) {
+        if (error != nullptr) {
+          *error = "joint torque must be finite for '" + command.entity + "'";
+        }
+        return false;
+      }
+      joint_torques_[command.entity][command.joint] = command.value;
       continue;
     }
     for (int axis = 0; axis < 3; ++axis) {

@@ -10,6 +10,7 @@
 #ifndef SRSP_STUDIO_STUDIO_WINDOW_HPP
 #define SRSP_STUDIO_STUDIO_WINDOW_HPP
 
+#include <srsp/core/world.hpp>
 #include <srsp/dynamics/rigid_body.hpp>
 #include <srsp/model/srm.hpp>
 #include <srsp/render/scene.hpp>
@@ -76,7 +77,9 @@ class StudioWindow final : public QMainWindow {
   [[nodiscard]] int tree_joint_count() const;
   [[nodiscard]] bool playing() const noexcept { return playing_; }
   [[nodiscard]] int timeline_maximum() const;
-  [[nodiscard]] long long step_count() const noexcept { return steps_; }
+  [[nodiscard]] long long step_count() const noexcept {
+    return static_cast<long long>(world_.step_index());
+  }
   [[nodiscard]] QString properties_text() const;
 
  private:
@@ -95,6 +98,9 @@ class StudioWindow final : public QMainWindow {
   bool use_rhi_ = false;
   srsp::render::Scene scene_{};
   std::unique_ptr<srsp::model::Model> model_;
+  void initialize_world();
+
+  srsp::core::World world_;
   std::unique_ptr<srsp::dynamics::RigidBodyDynamics> dynamics_;
   Eigen::VectorXd q_;
   Eigen::VectorXd v_;

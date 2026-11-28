@@ -81,13 +81,15 @@ enum class WorldCommandKind : std::int32_t {
   kDeltaVelocity = 0,   ///< Adds to the target velocity (impulse style).
   kSetWheelTorque = 2,  ///< Sets the wheel motor torque about body X.
   kSetThrust = 1,       ///< Sets the target thrust in newtons along +X.
+  kJointTorque = 3,     ///< Sets the generalised torque of one joint (N*m).
 };
 
 struct WorldCommand {
   std::string entity;                          ///< Target entity id.
   std::array<double, 3> delta_velocity_m_s{};  ///< Added to the target velocity.
   WorldCommandKind kind = WorldCommandKind::kDeltaVelocity;
-  double value = 0.0;  ///< Thrust in newtons for kSetThrust.
+  double value = 0.0;     ///< Thrust (N), wheel torque (N*m) or joint torque (N*m).
+  std::size_t joint = 0;  ///< Joint index for kJointTorque.
 };
 
 /**
@@ -156,8 +158,44 @@ class World {
    */
   void set_environment(const EnvironmentSpec& spec);
 
+  /**
+   * @brief Clears entities and commands and restarts the step counter.
+   *
+   * The
+   * environment and installed movers stay, so a caller can re-add entities
+   * and replay from t =
+   * 0 (timeline scrub does exactly that).
+   */
+  void reset();
+
   /** @brief True when gravity is integrated from the environment. */
   [[nodiscard]] bool has_environment() const noexcept { return environment_.has_value(); }
+
+  /**
+   * @brief Last joint torque set for an entity, or zero.
+   * @param entity Target entity
+   * id.
+   * @param joint Joint index.
+   */
+  [[nodiscard]] double joint_torque(const std::string& entity, std::size_t joint) const;
+
+  /**
+   * @brief Registers a celestial body from its component manifest.
+   *
+   * The body is
+   * appended to the environment (creating it on first use), so the
+   * same instance feeds
+   * gravity, occlusion and rendering.
+   * @param json_text `env.celestial` component manifest.
+
+   * * @param error Receives the parse failure.
+   * @return False when the manifest is invalid; no
+   * partial body is added.
+   */
+  bool add_celestial(const std::string& json_text, std::string* error);
+
+  /** @brief Registered celestial body by slot (0 sun, 1 earth, 2 moon), or null. */
+  [[nodiscard]] const CelestialBody* celestial(std::size_t index) const;
 
   /** @brief Called after every committed step, before the next step begins. */
   std::function<void(const SnapshotId&, const std::vector<WorldEntity>&)> on_commit;
@@ -189,8 +227,10 @@ class World {
   std::vector<WorldEntity> entities_;
   std::vector<WorldCommand> pending_;
   std::optional<EnvironmentSpec> environment_;
+  std::array<bool, 3> celestial_set_{};
   EntityMover global_mover_;
   std::map<std::string, EntityMover> movers_;
+  std::map<std::string, std::map<std::size_t, double>> joint_torques_;
   SnapshotStore store_;
   std::uint64_t step_index_ = 0;
 };

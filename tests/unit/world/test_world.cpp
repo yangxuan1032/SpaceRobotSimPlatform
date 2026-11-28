@@ -10,6 +10,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <limits>
 
 using srsp::core::SnapshotStore;
@@ -523,4 +525,121 @@ TEST_CASE("the pressure centre moves with the angle of attack", "[world]") {
   REQUIRE(after != nullptr);
   // An angle of attack produces a pitching torque about body Y.
   CHECK(std::abs(after->last_torque_nm[1]) > 0.0);
+}
+TEST_CASE("a celestial manifest becomes an environment instance", "[world][celestial]") {
+  const char* components = std::getenv("SRSP_TEST_COMPONENTS");
+  if (components == nullptr) {
+    SKIP("SRSP_TEST_COMPONENTS is not set");
+  }
+  std::ifstream file(std::string(components) + "/earth.component.json");
+  REQUIRE(file.good());
+  std::string json((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+  World world;
+  std::string error;
+  REQUIRE(world.add_celestial(json, &error));
+  CHECK(world.has_environment());
+  const auto* earth = world.celestial(1);
+  REQUIRE(earth != nullptr);
+  CHECK(earth->id == "earth");
+  CHECK(earth->mu == 3.986004418e14);
+  CHECK(world.celestial(0) == nullptr);
+
+  // The registered instance drives gravity: a stationary entity starts falling.
+  WorldEntity entity;
+  entity.id = "entity/test";
+  entity.position_m = {6371000.0 + 400000.0, 0.0, 0.0};
+  REQUIRE(world.add_entity(entity, &error));
+  REQUIRE(world.step(1.0, &error));
+  const auto* after = world.find("entity/test");
+  REQUIRE(after != nullptr);
+  CHECK(after->velocity_m_s[0] < 0.0);
+}
+
+TEST_CASE("invalid and unknown celestial manifests are rejected", "[world][celestial]") {
+  World world;
+  std::string error;
+  CHECK_FALSE(world.add_celestial("{}", &error));
+  CHECK_FALSE(error.empty());
+  CHECK_FALSE(world.has_environment());
+
+  const std::string jupiter = R"({
+    "schema": "srsp.component/1", "kind": "env.celestial",
+    "id": "org.srsp.env.jupiter", "version": "1.0.0",
+    "params": {"type": "object", "properties": {
+      "mu": {"type": "number", "default": 1.26686534e17},
+      "radius_m": {"type": "number", "default": 69911000.0}}}})";
+  CHECK_FALSE(world.add_celestial(jupiter, &error));
+  CHECK(error.find("unsupported") != std::string::npos);
+  CHECK(world.celestial(1) == nullptr);
+}
+
+TEST_CASE("setting an environment registers all three slots", "[world][celestial]") {
+  World world;
+  world.set_environment(srsp::core::EnvironmentSpec{});
+  CHECK(world.celestial(0) != nullptr);
+  CHECK(world.celestial(1) != nullptr);
+  CHECK(world.celestial(2) != nullptr);
+  CHECK(world.celestial(3) == nullptr);
+}
+TEST_CASE("reset clears entities and restarts the step counter", "[world]") {
+  World world;
+  WorldEntity entity;
+  entity.id = "entity/a";
+  std::string error;
+  REQUIRE(world.add_entity(entity, &error));
+  REQUIRE(world.step(0.01, &error));
+  REQUIRE(world.step_index() == 1u);
+  CHECK(world.find("entity/a") != nullptr);
+
+  world.reset();
+  CHECK(world.step_index() == 0u);
+  CHECK(world.find("entity/a") == nullptr);
+  // The snapshot store keeps its history; the step counter restarts.\n
+  // CHECK(world.latest_id().generation == 1u);
+
+  // The same id can be added again and stepped from zero.
+  REQUIRE(world.add_entity(entity, &error));
+  CHECK(world.find("entity/a") != nullptr);
+  REQUIRE(world.step(0.01, &error));
+  CHECK(world.step_index() == 1u);
+}
+TEST_CASE("joint torque commands reach the entity", "[world][command]") {
+  World world;
+  WorldEntity entity;
+  entity.id = "entity/a";
+  std::string error;
+  REQUIRE(world.add_entity(entity, &error));
+  CHECK(world.joint_torque("entity/a", 2) == 0.0);
+
+  WorldCommand command;
+  command.entity = "entity/a";
+  command.kind = srsp::core::WorldCommandKind::kJointTorque;
+  command.joint = 2;
+  command.value = 1.5;
+  world.push_command(command);
+  REQUIRE(world.step(0.01, &error));
+  CHECK(world.joint_torque("entity/a", 2) == 1.5);
+  CHECK(world.joint_torque("entity/a", 1) == 0.0);
+  CHECK(world.joint_torque("entity/b", 2) == 0.0);
+
+  world.reset();
+  CHECK(world.joint_torque("entity/a", 2) == 0.0);
+}
+
+TEST_CASE("a non-finite joint torque is rejected", "[world][command]") {
+  World world;
+  WorldEntity entity;
+  entity.id = "entity/a";
+  std::string error;
+  REQUIRE(world.add_entity(entity, &error));
+  WorldCommand command;
+  command.entity = "entity/a";
+  command.kind = srsp::core::WorldCommandKind::kJointTorque;
+  command.joint = 0;
+  command.value = std::numeric_limits<double>::quiet_NaN();
+  world.push_command(command);
+  CHECK_FALSE(world.step(0.01, &error));
+  CHECK(error.find("joint torque") != std::string::npos);
+  CHECK(world.step_index() == 0u);
 }
