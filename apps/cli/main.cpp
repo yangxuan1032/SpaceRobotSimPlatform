@@ -4,7 +4,8 @@
  *
  * Commands:
  *   srsp-cli version
- *   srsp-cli demo --transport inproc --plugin <path> [--method <name>]
+ *   srsp-cli demo --transport inproc|sidecar --plugin <path> [--method <name>] [--lock <file>]
+ * [--trust <level>]
  *
  * The sidecar transport is reserved for M0 stage 3 and currently reports
  * SRSP_E_UNSUPPORTED without pretending to work.
@@ -40,6 +41,7 @@
 #include <srsp/bridge/sidecar_process.hpp>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <string>
@@ -77,7 +79,8 @@ void print_usage() {
       "  srsp-cli soak --plugin <path> [--minutes N] [--sleep-ms N] [--workload ping|step|record] "
       "[--integrator rk4|semi] "
       "[--model <srm>]\n"
-      "  srsp-cli demo --transport inproc --plugin <path> [--method <name>]\n",
+      "  srsp-cli demo --transport inproc|sidecar --plugin <path> [--method <name>] [--lock "
+      "<file>] [--trust <level>]\n",
       stderr);
 }
 
@@ -107,6 +110,71 @@ std::string make_token() {
 }
 
 /** @brief Launches a sidecar, invokes @p method over gRPC and prints the reply. */
+namespace {
+
+/// Reads a whole text file; returns empty on failure.
+std::string read_text_file(const std::string& path) {
+  std::ifstream input(path, std::ios::binary);
+  if (!input) {
+    return std::string();
+  }
+  return std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+}
+
+/// Verifies the loaded plugin against an `id@version#schema#api` lock line.
+bool verify_plugin_pin(srsp_context* ctx, const std::string& lock_path, std::string* error) {
+  const std::string text = read_text_file(lock_path);
+  if (text.empty()) {
+    *error = "lock file is missing or empty: " + lock_path;
+    return false;
+  }
+  srsp_buffer identity{};
+  srsp_error err{};
+  if (srsp_plugin_identity(ctx, &identity, &err) != SRSP_OK) {
+    *error = "cannot read plugin identity";
+    return false;
+  }
+  const std::string identity_text(reinterpret_cast<const char*>(identity.data),
+                                  static_cast<std::size_t>(identity.size));
+  srsp_buffer_release(ctx, &identity);
+
+  const std::size_t first = identity_text.find('|');
+  const std::size_t second =
+      first == std::string::npos ? std::string::npos : identity_text.find('|', first + 1);
+  if (first == std::string::npos || second == std::string::npos) {
+    *error = "plugin identity is malformed";
+    return false;
+  }
+  const std::string id = identity_text.substr(0, first);
+  const std::string version = identity_text.substr(first + 1, second - first - 1);
+
+  std::size_t start = 0;
+  while (start < text.size()) {
+    const std::size_t end = text.find('\n', start);
+    const std::string line =
+        text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    start = end == std::string::npos ? text.size() : end + 1;
+    if (line.empty() || line[0] == '#') {
+      continue;
+    }
+    const std::size_t at = line.find('@');
+    if (at == std::string::npos || line.substr(0, at) != id) {
+      continue;
+    }
+    const std::string locked_version = line.substr(at + 1, line.find('#', at) - at - 1);
+    if (locked_version != version) {
+      *error = "plugin '" + id + "' version " + version + " does not match the lock (" +
+               locked_version + ")";
+      return false;
+    }
+    return true;
+  }
+  *error = "plugin '" + id + "' is not pinned by the lock";
+  return false;
+}
+
+}  // namespace
+
 int run_sidecar_demo(const std::vector<std::string>& args) {
   const std::string plugin_path = option_value(args, "--plugin");
   const std::string sidecar_exe = option_value(args, "--sidecar-exe");
@@ -127,6 +195,8 @@ int run_sidecar_demo(const std::vector<std::string>& args) {
   const std::string token = make_token();
   const std::string sidecar_script = option_value(args, "--sidecar-script");
   const bool restart_enabled = option_value(args, "--no-restart").empty();
+  const std::string retries_text = option_value(args, "--retries");
+  const int max_attempts = retries_text.empty() ? 3 : std::max(1, std::atoi(retries_text.c_str()));
   std::vector<std::string> child_args;
   if (!sidecar_script.empty()) {
     child_args.push_back(sidecar_script);
@@ -156,7 +226,7 @@ int run_sidecar_demo(const std::vector<std::string>& args) {
   }
 
   int result = kExitFailure;
-  for (int attempt = 0; attempt < 2; ++attempt) {
+  for (int attempt = 0; attempt < max_attempts; ++attempt) {
     srsp::bridge::SidecarHost client(address, token, 5000);
     srsp_error err{};
     if (client.connect(&err) != SRSP_OK) {
@@ -175,12 +245,15 @@ int run_sidecar_demo(const std::vector<std::string>& args) {
                    err.message != nullptr ? err.message : "unknown");
     }
 
-    if (!restart_enabled || attempt == 1) {
+    if (!restart_enabled || attempt + 1 >= max_attempts) {
       break;
     }
-    std::fputs("info: restarting the sidecar once\n", stderr);
+    const int backoff_ms = 100 << attempt;
+    std::fprintf(stderr, "info: restarting the sidecar (attempt %d, backoff %d ms)\n", attempt + 2,
+                 backoff_ms);
     child.terminate();
     child.wait();
+    std::this_thread::sleep_for(std::chrono::milliseconds(backoff_ms));
     address = launch();
     if (address.empty()) {
       std::fputs("error: could not restart the sidecar\n", stderr);
@@ -204,6 +277,7 @@ int run_soak(const std::vector<std::string>& args) {
       option_value(args, "--workload").empty() ? "ping" : option_value(args, "--workload");
   const std::string trust_name =
       option_value(args, "--trust").empty() ? "managed" : option_value(args, "--trust");
+  const std::string lock_path = option_value(args, "--lock");
   srsp::core::TrustLevel trust_level = srsp::core::TrustLevel::kManaged;
   if (trust_name == "builtin") {
     trust_level = srsp::core::TrustLevel::kBuiltin;
@@ -279,6 +353,15 @@ int run_soak(const std::vector<std::string>& args) {
                  err.message != nullptr ? err.message : "unknown");
     srsp_context_destroy(ctx);
     return kExitFailure;
+  }
+  if (!lock_path.empty()) {
+    std::string pin_error;
+    if (!verify_plugin_pin(ctx, lock_path, &pin_error)) {
+      std::fprintf(stderr, "error: plugin pin rejected: %s\n", pin_error.c_str());
+      srsp_unload_plugin(ctx, &err);
+      srsp_context_destroy(ctx);
+      return kExitFailure;
+    }
   }
 
   // Identity of the loaded plugin, used to build the replay lock (B3).
@@ -473,6 +556,7 @@ int run_demo(const std::vector<std::string>& args) {
   const std::string plugin_path = option_value(args, "--plugin");
   const std::string method =
       option_value(args, "--method").empty() ? "core.ping" : option_value(args, "--method");
+  const std::string lock_path = option_value(args, "--lock");
 
   if (transport.empty()) {
     std::fputs("error: --transport is required (inproc|sidecar)\n", stderr);
@@ -512,9 +596,13 @@ int run_demo(const std::vector<std::string>& args) {
   }
 
   int result = kExitFailure;
+  std::string pin_error;
   if (srsp_load_plugin(ctx, to_str(plugin_path), &err) != SRSP_OK) {
     std::fprintf(stderr, "error: load failed: %s\n",
                  err.message != nullptr ? err.message : "unknown");
+  } else if (!lock_path.empty() && !verify_plugin_pin(ctx, lock_path, &pin_error)) {
+    std::fprintf(stderr, "error: plugin pin rejected: %s\n", pin_error.c_str());
+    srsp_unload_plugin(ctx, &err);
   } else {
     srsp_buffer response{};
     const srsp_status status =
@@ -576,6 +664,7 @@ int run_world(const std::vector<std::string>& args) {
   std::string model_path;
   std::string law = "none";
   double target = 0.0;
+  std::string celestial_path;
   for (std::size_t i = 2; i + 1 < args.size(); ++i) {
     if (args[i] == "--steps") {
       steps = std::atoi(args[i + 1].c_str());
@@ -589,6 +678,8 @@ int run_world(const std::vector<std::string>& args) {
       law = args[i + 1];
     } else if (args[i] == "--target") {
       target = std::atof(args[i + 1].c_str());
+    } else if (args[i] == "--celestial") {
+      celestial_path = args[i + 1];
     }
   }
   if (steps <= 0) {
@@ -615,6 +706,23 @@ int run_world(const std::vector<std::string>& args) {
   }
 
   // Optional assembly: the World delegates its step to RigidBodyDynamics.
+  std::string celestial_id = "none";
+  if (!celestial_path.empty()) {
+    const std::string json = read_text_file(celestial_path);
+    if (json.empty() || !world.add_celestial(json, &error)) {
+      std::fprintf(stderr, "error: cannot load celestial %s: %s\n", celestial_path.c_str(),
+                   error.c_str());
+      return kExitFailure;
+    }
+    const srsp::core::CelestialBody* body = world.celestial(1);
+    if (body == nullptr) {
+      body = world.celestial(0);
+    }
+    if (body != nullptr) {
+      celestial_id = body->id;
+    }
+  }
+
   std::unique_ptr<srsp::dynamics::AssemblyDynamics> assembly;
   if (!model_path.empty()) {
     const auto loaded = srsp::model::load_from_file(model_path);
@@ -664,6 +772,7 @@ int run_world(const std::vector<std::string>& args) {
     srsp::record::RunMetadata run;
     run.integrator = srsp::record::IntegratorTag::kRk4;
     run.force_models = "none";  // The CLI world does not configure an environment.
+    run.force_models = celestial_id == "none" ? "none" : "central";
     std::map<std::string, std::string> metadata{{"abi", "1"}};
     for (const auto& [key, value] : srsp::record::run_metadata_map(run)) {
       metadata[key] = value;
@@ -694,11 +803,11 @@ int run_world(const std::vector<std::string>& args) {
   if (recording) {
     writer.close();
   }
-  std::printf("world steps=%llu generation=%llu events=%llu entities=%zu record=%s\n",
+  std::printf("world steps=%llu generation=%llu events=%llu entities=%zu celestial=%s record=%s\n",
               static_cast<unsigned long long>(world.step_index()),
               static_cast<unsigned long long>(world.latest_id().generation),
               static_cast<unsigned long long>(events), world.entities().size(),
-              record_path.empty() ? "none" : record_path.c_str());
+              celestial_id.c_str(), record_path.empty() ? "none" : record_path.c_str());
   return 0;
 }
 
@@ -719,12 +828,14 @@ int main(int argc, char** argv) {
   // in-process path, whatever command was given (central trust check).
   {
     const std::string trust_arg = option_value(args, "--trust");
-    if (trust_arg == "isolated" || trust_arg == "development") {
+    const std::string transport_arg = option_value(args, "--transport");
+    if ((trust_arg == "isolated" || trust_arg == "development") && transport_arg != "sidecar") {
       std::fprintf(stderr, "error: trust level '%s' is sidecar-only; use --transport sidecar\n",
                    trust_arg.c_str());
       return kExitUnsupported;
     }
-    if (!trust_arg.empty() && trust_arg != "builtin" && trust_arg != "managed") {
+    if (!trust_arg.empty() && trust_arg != "builtin" && trust_arg != "managed" &&
+        !((trust_arg == "isolated" || trust_arg == "development") && transport_arg == "sidecar")) {
       std::fprintf(stderr, "error: unknown trust level '%s'\n", trust_arg.c_str());
       return kExitFailure;
     }

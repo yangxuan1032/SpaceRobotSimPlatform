@@ -69,7 +69,7 @@ if(SRSP_PY_SIDECAR_READY)
   set_tests_properties(integration.cli_demo_sidecar_restart PROPERTIES
     TIMEOUT 180
     ENVIRONMENT "SRSP_SIDECAR_FAULT=first-invoke"
-    PASS_REGULAR_EXPRESSION "restarting the sidecar once")
+    PASS_REGULAR_EXPRESSION "restarting the sidecar")
 endif()
 # Component manifest validation (W1): the example manifest must pass, and a
 # deliberately broken one must fail with every problem reported.
@@ -121,3 +121,77 @@ set_tests_properties(integration.cli_world_assembly_inspect PROPERTIES
   TIMEOUT 30
   DEPENDS integration.cli_world_assembly
   PASS_REGULAR_EXPRESSION "channels=1")
+# B3: a pin file must name the plugin and its exact version.
+set(SRSP_PIN_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+file(WRITE "${SRSP_PIN_DIR}/hello.pin" "org.srsp.examples.hello@0.1.0#test#1\n")
+file(WRITE "${SRSP_PIN_DIR}/hello-old.pin" "org.srsp.examples.hello@9.9.9#test#1\n")
+file(WRITE "${SRSP_PIN_DIR}/other.pin" "org.srsp.other@0.1.0#test#1\n")
+
+add_test(NAME integration.cli_demo_pinned
+  COMMAND srsp_cli demo --transport inproc
+          --plugin $<TARGET_FILE:srsp_hello_plugin>
+          --lock "${SRSP_PIN_DIR}/hello.pin")
+set_tests_properties(integration.cli_demo_pinned PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "\"ok\":true")
+
+add_test(NAME integration.cli_demo_pin_version_mismatch
+  COMMAND srsp_cli demo --transport inproc
+          --plugin $<TARGET_FILE:srsp_hello_plugin>
+          --lock "${SRSP_PIN_DIR}/hello-old.pin")
+set_tests_properties(integration.cli_demo_pin_version_mismatch PROPERTIES
+  TIMEOUT 30
+  WILL_FAIL TRUE)
+
+add_test(NAME integration.cli_demo_pin_missing
+  COMMAND srsp_cli demo --transport inproc
+          --plugin $<TARGET_FILE:srsp_hello_plugin>
+          --lock "${SRSP_PIN_DIR}/other.pin")
+set_tests_properties(integration.cli_demo_pin_missing PROPERTIES
+  TIMEOUT 30
+  WILL_FAIL TRUE)
+# B3 also covers the long-running soak path; a mismatch must fail before the loop.
+add_test(NAME integration.cli_soak_pinned
+  COMMAND srsp_cli soak --plugin $<TARGET_FILE:srsp_hello_plugin>
+          --minutes 0.001 --sleep-ms 0
+          --lock "${SRSP_PIN_DIR}/hello.pin")
+set_tests_properties(integration.cli_soak_pinned PROPERTIES
+  TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "SUMMARY")
+
+add_test(NAME integration.cli_soak_pin_mismatch
+  COMMAND srsp_cli soak --plugin $<TARGET_FILE:srsp_hello_plugin>
+          --minutes 0.001 --lock "${SRSP_PIN_DIR}/hello-old.pin")
+set_tests_properties(integration.cli_soak_pin_mismatch PROPERTIES
+  TIMEOUT 30
+  WILL_FAIL TRUE)
+# D2: a celestial manifest becomes a live environment instance in the CLI world.
+add_test(NAME integration.cli_world_celestial
+  COMMAND srsp_cli world --celestial "${CMAKE_SOURCE_DIR}/examples/components/earth.component.json" --steps 3)
+set_tests_properties(integration.cli_world_celestial PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "world steps=3 .*celestial=earth")
+
+add_test(NAME integration.cli_world_celestial_invalid
+  COMMAND srsp_cli world --celestial "${CMAKE_CURRENT_BINARY_DIR}/missing.component.json" --steps 1)
+set_tests_properties(integration.cli_world_celestial_invalid PROPERTIES
+  TIMEOUT 30
+  WILL_FAIL TRUE)
+# B1: sidecar-only trust must never reach the in-process loader.
+add_test(NAME integration.cli_demo_trust_inproc
+  COMMAND srsp_cli demo --transport inproc
+          --plugin $<TARGET_FILE:srsp_hello_plugin> --trust isolated)
+set_tests_properties(integration.cli_demo_trust_inproc PROPERTIES
+  TIMEOUT 30
+  WILL_FAIL TRUE)
+
+if(TARGET srsp_sidecar)
+  add_test(NAME integration.cli_demo_trust_sidecar
+    COMMAND srsp_cli demo --transport sidecar
+            --plugin $<TARGET_FILE:srsp_hello_plugin>
+            --sidecar-exe $<TARGET_FILE:srsp_sidecar>
+            --trust isolated)
+  set_tests_properties(integration.cli_demo_trust_sidecar PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "\"ok\":true")
+endif()
