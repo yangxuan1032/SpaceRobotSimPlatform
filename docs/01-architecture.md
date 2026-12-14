@@ -423,7 +423,7 @@ v1 支持**单进程内 N 个机器人**（起步 N ≤ 8）协同，跨进程/�
 |---|---|---|
 | 1 | 契约是唯一耦合面 | 能力寻址、`struct_size` 追加、纯 C ABI；schema 为语义真源 |
 | 2 | 策略化扩展 | `IntegratorKind`/`SolverKind`/`RendererKind`/`MeshSource`/`TransportKind`/`TimeSourceKind`/`FaultPolicy` 全部「枚举 + 默认档 + 保留档」 |
-| 3 | 证据链 | 94/94 测试、`bench_dynamics`（rk4 963 µs / semi 216 µs）、MuJoCo oracle 逐位一致 |
+| 3 | 证据链 | 97/97 测试、`bench_dynamics`（rk4 963 µs / semi 216 µs）、MuJoCo oracle 逐位一致 |
 | 4 | 诚实标注 | B2 订阅桩返回 `UNSUPPORTED`、kGltf 告警回退、permissions 仅边车、RHI 文字未绑定前不宣称支持 |
 | 5 | 命名空间隔离 | 各模型仅写自身 `<model>/`，跨模型只读引用 |
 
@@ -469,7 +469,7 @@ v1 支持**单进程内 N 个机器人**（起步 N ≤ 8）协同，跨进程/�
 
 ## 10. 组件化目标架构（2026-11-09）
 
-当前实现是"单机器人 + 渲染球体"的演示形态；目标形态见 [12 组件标准](12-component-standard.md)，要点：
+当前已有多实体 World、组件清单、装配编译、多插件与传感器（2026-12-14）；下表是目标形态，**ForceRegistry、Dispatcher、WorldPose/kTree 等仍属未实现目标**，当前替代为 `EntityMover` 回调、World 内联力与 `on_commit` 订阅。组件标准见 [12 组件标准](12-component-standard.md)，要点：
 
 | 层 | 组成 | 约束 |
 |---|---|---|

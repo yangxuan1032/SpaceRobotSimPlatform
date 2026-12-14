@@ -126,7 +126,7 @@ core ← bridge ← apps
 
 `core` 不得依赖任何上层；`render`/`record` 互不依赖；插件的 C ABI 只经由 `core_api.h`。
 
-## 5. 测试覆盖（当前 94 项）
+## 5. 测试覆盖（当前 97 项）
 
 | 模块 | 代表测试 |
 |---|---|
@@ -172,6 +172,7 @@ core ← bridge ← apps
 | 信任路由（B1） | `integration.cli_demo_trust*`（T2/T3 只走边车） |
 | 装配体 + 控制律命令行闭环 | `integration.cli_world_assembly*` |
 | Studio 经 World 推进 | `visual.snapshot_*`（时间轴/状态走 World mover） |
+| Studio 场景与环境同源 | `integration.studio_ui*`（scene_matches_world 自检） |
 | Studio 关节力矩控件 | `integration.studio_ui*`（命令经 World 生效） |
 | Studio PID 控制面板 | `integration.studio_ui*`（3 s 内收敛到 0.2 rad） |
 | World 多实体/原子提交 | `unit.world` |
