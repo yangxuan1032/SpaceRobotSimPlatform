@@ -97,6 +97,42 @@ if (-not $SkipQt) {
 }
 
 $pluginCount = Copy-Tree (Join-Path $build 'plugins') (Join-Path $stage 'plugins')
+
+# Resolve the import closure of every staged binary. Copying only the compiler
+# runtime misses project DLLs (libsrsp_core) and third-party ones (gRPC,
+# protobuf, abseil); this walks imports and copies what the build or the MSYS2
+# prefix provides. Anything else is assumed to be a Windows system DLL.
+$objdump = Join-Path $msysBin 'objdump.exe'
+if (Test-Path -LiteralPath $objdump) {
+    $searchDirs = @($bin, $msysBin)
+    $pending = New-Object System.Collections.Generic.Queue[string]
+    $seen = @{}
+    Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $_.Extension -eq '.exe' -or $_.Extension -eq '.dll' } | ForEach-Object {
+        $pending.Enqueue($_.FullName)
+    }
+    while ($pending.Count -gt 0) {
+        $current = $pending.Dequeue()
+        if ($seen.ContainsKey($current)) { continue }
+        $seen[$current] = $true
+        $lines = & cmd /c "`"$objdump`" -p `"$current`" 2>nul"
+        foreach ($line in $lines) {
+            if ($line -notmatch 'DLL Name:\s*(.+)$') { continue }
+            $name = $Matches[1].Trim()
+            $target = Join-Path $stage $name
+            if (Test-Path -LiteralPath $target) { continue }
+            foreach ($dir in $searchDirs) {
+                $candidate = Join-Path $dir $name
+                if (Test-Path -LiteralPath $candidate) {
+                    Copy-Item -LiteralPath $candidate -Destination $target -Force
+                    $pending.Enqueue($target)
+                    break
+                }
+            }
+        }
+    }
+} else {
+    Write-Host 'warning: objdump not found; dependency closure skipped' -ForegroundColor Yellow
+}
 $modelCount = Copy-Tree (Join-Path $root 'examples/models') (Join-Path $stage 'examples/models')
 $componentCount = Copy-Tree (Join-Path $root 'examples/components') (Join-Path $stage 'examples/components')
 

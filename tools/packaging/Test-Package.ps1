@@ -1,0 +1,96 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+    Exercises an unpacked SRSP package with a sanitised environment.
+
+.DESCRIPTION
+    Approximates a clean machine: child processes run with PATH limited to
+    System32, so any dependency on the build host (MSYS2, Qt prefix) surfaces as
+    a start failure. Checks the runtime files, the CLI and a headless studio
+    snapshot.
+
+    This is not a substitute for a real clean VM: it cannot prove that a fresh
+    Windows install lacks a component, only that the package does not rely on
+    this machine's PATH.
+
+.PARAMETER StageDir
+    Unpacked package root (the directory holding srsp-cli.exe).
+
+.PARAMETER OutDir
+    Directory for the snapshot written by the studio check.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string]$StageDir,
+    [Parameter(Mandatory = $true)][string]$OutDir
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$stage = (Resolve-Path -LiteralPath $StageDir).Path
+Set-Location $stage
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$out = (Resolve-Path -LiteralPath $OutDir).Path
+
+$failures = New-Object System.Collections.Generic.List[string]
+function Check([string]$name, [scriptblock]$test) {
+    Write-Host ("== {0}" -f $name)
+    if (-not (& $test)) {
+        $failures.Add($name)
+        Write-Host ("FAILED: {0}" -f $name) -ForegroundColor Red
+    }
+}
+
+$required = @(
+    'srsp-cli.exe', 'srsp-studio.exe', 'libsrsp_core.dll',
+    'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll',
+    'platforms\qwindows.dll',
+    'libstdc++-6.dll', 'libgcc_s_seh-1.dll', 'libwinpthread-1.dll'
+)
+Check 'runtime files' {
+    $missing = @()
+    foreach ($file in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $stage $file))) {
+            $missing += $file
+        }
+    }
+    if ($missing.Count -gt 0) {
+        Write-Host ("missing: {0}" -f ($missing -join ', ')) -ForegroundColor Red
+        return $false
+    }
+    return $true
+}
+
+# Child processes see only System32; the package must supply everything else.
+$cleanPath = "$env:SystemRoot\System32;$env:SystemRoot"
+
+Check 'cli starts without the build PATH' {
+    $output = & cmd /c "set PATH=$cleanPath&& `"$stage\srsp-cli.exe`" version" 2>&1
+    Write-Host ("  {0}" -f ($output -join ' '))
+    return $LASTEXITCODE -eq 0 -and ($output -join ' ') -match 'srsp'
+}
+
+Check 'cli steps an assembly without the build PATH' {
+    $model = Join-Path $stage 'examples/models/arm6.srm.json'
+    $output = & cmd /c "set PATH=$cleanPath&& `"$stage\srsp-cli.exe`" world --model `"$model`" --steps 3 --law pid --target 0.2" 2>&1
+    Write-Host ("  {0}" -f ($output -join ' '))
+    return $LASTEXITCODE -eq 0 -and ($output -join ' ') -match 'world steps=3'
+}
+
+Check 'studio renders a snapshot without the build PATH' {
+    $png = Join-Path $out 'package-snapshot.png'
+    if (Test-Path -LiteralPath $png) { Remove-Item -LiteralPath $png -Force }
+    $output = & cmd /c "set PATH=$cleanPath&& set QT_QPA_PLATFORM=offscreen&& `"$stage\srsp-studio.exe`" --snapshot `"$png`" --renderer qt" 2>&1
+    Write-Host ("  {0}" -f ($output -join ' '))
+    return $LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $png) -and ((Get-Item $png).Length -gt 0)
+}
+
+Write-Host ''
+if ($failures.Count -gt 0) {
+    Write-Host ("runtime checks FAILED: {0}" -f ($failures -join ', ')) -ForegroundColor Red
+    exit 1
+}
+Write-Host 'runtime checks passed' -ForegroundColor Green
+Write-Host ("snapshot: {0}" -f (Join-Path $out 'package-snapshot.png'))
+exit 0

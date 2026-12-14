@@ -14,3 +14,14 @@ add_test(NAME integration.package_layout
           -Version 0.0.0-test
           -Check)
 set_tests_properties(integration.package_layout PROPERTIES TIMEOUT 300)
+# D1 clean-machine approximation: run the staged package with PATH limited to
+# System32, so a dependency on the build host fails immediately.
+add_test(NAME integration.package_runtime
+  COMMAND ${SRSP_POWERSHELL} -NoProfile -ExecutionPolicy Bypass
+          -File ${CMAKE_SOURCE_DIR}/tools/packaging/Test-Package.ps1
+          -StageDir ${CMAKE_BINARY_DIR}/package-test/stage
+          -OutDir ${CMAKE_BINARY_DIR}/package-test/runtime)
+set_tests_properties(integration.package_runtime PROPERTIES
+  TIMEOUT 300
+  DEPENDS integration.package_layout
+  PASS_REGULAR_EXPRESSION "runtime checks passed")
