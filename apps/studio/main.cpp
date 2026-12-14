@@ -387,6 +387,11 @@ int run_ui_selftest(int argc, char** argv) {
     return 1;
   }
   std::printf("PASS: PID joint1 reached %.3f rad\n", reached);
+  if (!window.scene_matches_world()) {
+    std::printf("FAIL: scene earth does not match the world environment\n");
+    return 1;
+  }
+  std::printf("PASS: scene matches the world environment\n");
   std::printf("PASS: studio panels wired (bodies=%d, joints=%d, timeline=%d)\n",
               window.tree_body_count(), window.tree_joint_count(), window.timeline_maximum());
   return 0;

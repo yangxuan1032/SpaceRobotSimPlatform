@@ -121,6 +121,7 @@ StudioWindow::StudioWindow(QtRenderer* renderer, const srsp::model::Model& model
   v_ = Eigen::VectorXd::Zero(dynamics_->nv());
   tau_ = Eigen::VectorXd::Zero(dynamics_->nv());
 
+  configure_environment();
   initialize_world();
   setWindowTitle(QStringLiteral("SRSP Studio"));
   build_panels();
@@ -209,6 +210,14 @@ void StudioWindow::build_panels() {
 
   statusBar()->showMessage(QStringLiteral("model: %1").arg(QString::fromStdString(model_->name)));
 }
+void StudioWindow::configure_environment() {
+  srsp::core::EnvironmentSpec spec;
+  spec.earth.id = "earth";
+  spec.earth.mu = 3.986004418e14;
+  spec.earth.radius_m = 6.371e6;
+  spec.earth.position_m = {0.0, 4.0e7, 0.0};
+  world_.set_environment(spec);
+}
 
 void StudioWindow::initialize_world() {
   srsp::core::WorldEntity entity;
@@ -255,6 +264,23 @@ void StudioWindow::set_pid_enabled(bool enabled) {
 
 void StudioWindow::set_pid_target(double target) {
   pid_target_value_ = target;
+}
+bool StudioWindow::scene_matches_world() const {
+  const srsp::core::EnvironmentSpec* environment = world_.environment();
+  const bool present = environment != nullptr && environment->earth.radius_m > 0.0;
+  if (present != scene_earth_.present) {
+    return false;
+  }
+  if (!present) {
+    return true;
+  }
+  for (int axis = 0; axis < 3; ++axis) {
+    if (scene_earth_.position[static_cast<std::size_t>(axis)] !=
+        environment->earth.position_m[static_cast<std::size_t>(axis)]) {
+      return false;
+    }
+  }
+  return scene_earth_.radius == environment->earth.radius_m;
 }
 
 double StudioWindow::joint_position(int joint) const {
@@ -309,17 +335,28 @@ void StudioWindow::on_timeline_moved(int value) {
   v_.setZero();
   steps_ = 0;
   world_.reset();
+  configure_environment();
   initialize_world();
   advance(value);
 }
 
 void StudioWindow::update_scene() {
   srsp::render::Scene scene;
-  scene.has_earth = true;
-  scene.earth.position_m[0] = 0.0;
-  scene.earth.position_m[1] = 4.0e7;
-  scene.earth.position_m[2] = 0.0;
-  scene.earth.radius_m = 6.371e6;
+  const srsp::core::EnvironmentSpec* environment = world_.environment();
+  if (environment != nullptr && environment->earth.radius_m > 0.0) {
+    scene.has_earth = true;
+    for (int axis = 0; axis < 3; ++axis) {
+      scene.earth.position_m[static_cast<std::size_t>(axis)] =
+          static_cast<float>(environment->earth.position_m[static_cast<std::size_t>(axis)]);
+    }
+    scene.earth.radius_m = static_cast<float>(environment->earth.radius_m);
+    scene_earth_.present = true;
+    scene_earth_.position = environment->earth.position_m;
+    scene_earth_.radius = environment->earth.radius_m;
+  } else {
+    scene.has_earth = false;
+    scene_earth_ = SceneEarth{};
+  }
   scene.earth.color[0] = 0.15f;
   scene.earth.color[1] = 0.35f;
   scene.earth.color[2] = 0.75f;

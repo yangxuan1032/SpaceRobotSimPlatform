@@ -171,6 +171,11 @@ class World {
   /** @brief True when gravity is integrated from the environment. */
   [[nodiscard]] bool has_environment() const noexcept { return environment_.has_value(); }
 
+  /** @brief Current environment, or null when none was registered. */
+  [[nodiscard]] const EnvironmentSpec* environment() const noexcept {
+    return environment_.has_value() ? &*environment_ : nullptr;
+  }
+
   /**
    * @brief Last joint torque set for an entity, or zero.
    * @param entity Target entity

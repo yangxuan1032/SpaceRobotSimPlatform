@@ -92,6 +92,9 @@ class StudioWindow final : public QMainWindow {
 
   /** @brief Last joint torque applied to the world. */
   [[nodiscard]] double commanded_joint_torque(int joint) const;
+
+  /** @brief True when the rendered earth equals the world environment instance. */
+  [[nodiscard]] bool scene_matches_world() const;
   [[nodiscard]] bool playing() const noexcept { return playing_; }
   [[nodiscard]] int timeline_maximum() const;
   [[nodiscard]] long long step_count() const noexcept {
@@ -115,6 +118,7 @@ class StudioWindow final : public QMainWindow {
   bool use_rhi_ = false;
   srsp::render::Scene scene_{};
   std::unique_ptr<srsp::model::Model> model_;
+  void configure_environment();
   void initialize_world();
 
   srsp::core::World world_;
@@ -127,6 +131,13 @@ class StudioWindow final : public QMainWindow {
   QImage rhi_image_;  ///< Last RHI readback, painted under the 2D overlay.
   QTreeWidget* tree_ = nullptr;
   QListWidget* properties_ = nullptr;
+  struct SceneEarth {
+    bool present = false;
+    std::array<double, 3> position{};
+    double radius = 0.0;
+  };
+
+  SceneEarth scene_earth_{};
   QSlider* timeline_ = nullptr;
   QSlider* joint_torque_ = nullptr;
   QCheckBox* pid_box_ = nullptr;
