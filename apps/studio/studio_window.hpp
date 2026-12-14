@@ -11,6 +11,7 @@
 #define SRSP_STUDIO_STUDIO_WINDOW_HPP
 
 #include <srsp/core/world.hpp>
+#include <srsp/dynamics/control.hpp>
 #include <srsp/dynamics/rigid_body.hpp>
 #include <srsp/model/srm.hpp>
 #include <srsp/render/scene.hpp>
@@ -30,6 +31,7 @@
 class QLabel;
 class QListWidget;
 class QPushButton;
+class QCheckBox;
 class QSlider;
 class QTreeWidget;
 
@@ -75,6 +77,21 @@ class StudioWindow final : public QMainWindow {
   /** @brief Bodies rendered with a mesh (procedural box) in the current scene. */
   [[nodiscard]] int mesh_body_count() const;
   [[nodiscard]] int tree_joint_count() const;
+
+  /** @brief Queues a joint torque command for the next step (N*m). */
+  void set_joint_torque(int joint, double value);
+
+  /** @brief Enables or disables the built-in PID on joint 1. */
+  void set_pid_enabled(bool enabled);
+
+  /** @brief Sets the joint 1 target in radians. */
+  void set_pid_target(double target);
+
+  /** @brief Joint position in radians (q[7 + joint]). */
+  [[nodiscard]] double joint_position(int joint) const;
+
+  /** @brief Last joint torque applied to the world. */
+  [[nodiscard]] double commanded_joint_torque(int joint) const;
   [[nodiscard]] bool playing() const noexcept { return playing_; }
   [[nodiscard]] int timeline_maximum() const;
   [[nodiscard]] long long step_count() const noexcept {
@@ -111,6 +128,12 @@ class StudioWindow final : public QMainWindow {
   QTreeWidget* tree_ = nullptr;
   QListWidget* properties_ = nullptr;
   QSlider* timeline_ = nullptr;
+  QSlider* joint_torque_ = nullptr;
+  QCheckBox* pid_box_ = nullptr;
+  QSlider* pid_target_ = nullptr;
+  bool pid_enabled_ = false;
+  double pid_target_value_ = 0.0;
+  srsp::dynamics::PidController pid_{{40.0, 1.0, 5.0}, 30.0};
   QLabel* step_label_ = nullptr;
   QPushButton* play_button_ = nullptr;
   bool playing_ = false;

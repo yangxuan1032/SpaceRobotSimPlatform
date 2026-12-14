@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 
+#include <QCheckBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -152,6 +153,23 @@ void StudioWindow::build_panels() {
   timeline_->setValue(0);
   step_label_ = new QLabel(QStringLiteral("t = 0.000 s"));
 
+  pid_box_ = new QCheckBox(QStringLiteral("PID joint1"));
+  pid_target_ = new QSlider(Qt::Horizontal);
+  pid_target_->setRange(0, 100);  // 0.01 rad per tick
+  connect(pid_box_, &QCheckBox::toggled, this, [this](bool on) { set_pid_enabled(on); });
+  connect(pid_target_, &QSlider::valueChanged, this,
+          [this](int value) { set_pid_target(static_cast<double>(value) / 100.0); });
+
+  joint_torque_ = new QSlider(Qt::Horizontal);
+  joint_torque_->setRange(-300, 300);  // 0.1 N*m per tick
+  joint_torque_->setValue(0);
+  auto* torque_label = new QLabel(QStringLiteral("joint1 torque: 0.0 N*m"));
+  connect(joint_torque_, &QSlider::valueChanged, this, [this, torque_label](int value) {
+    const double torque = static_cast<double>(value) / 10.0;
+    set_joint_torque(0, torque);
+    torque_label->setText(QStringLiteral("joint1 torque: %1 N*m").arg(torque, 0, 'f', 1));
+  });
+
   play_button_ = new QPushButton(QStringLiteral("Play"));
   auto* reset_button = new QPushButton(QStringLiteral("Reset"));
   auto* step_button = new QPushButton(QStringLiteral("Step"));
@@ -215,6 +233,9 @@ void StudioWindow::initialize_world() {
     for (Eigen::Index i = 0; i < joints && 6 + i < tau_.size(); ++i) {
       tau_[6 + i] = world_.joint_torque("entity/model", static_cast<std::size_t>(i));
     }
+    if (pid_enabled_) {
+      tau_[6] = pid_.update(pid_target_value_, q_[7], v_[6], dt);
+    }
     dynamics_->step(&q_, &v_, tau_, dt);
     for (int axis = 0; axis < 3; ++axis) {
       current->position_m[static_cast<std::size_t>(axis)] = q_[axis];
@@ -226,6 +247,39 @@ void StudioWindow::initialize_world() {
     current->omega_body_rad_s = {v_[3], v_[4], v_[5]};
     return true;
   });
+}
+void StudioWindow::set_pid_enabled(bool enabled) {
+  pid_enabled_ = enabled;
+  pid_.reset();
+}
+
+void StudioWindow::set_pid_target(double target) {
+  pid_target_value_ = target;
+}
+
+double StudioWindow::joint_position(int joint) const {
+  if (joint < 0 || 7 + joint >= q_.size()) {
+    return 0.0;
+  }
+  return q_[7 + joint];
+}
+void StudioWindow::set_joint_torque(int joint, double value) {
+  if (joint < 0 || static_cast<std::size_t>(joint) >= model_->joints.size()) {
+    return;
+  }
+  srsp::core::WorldCommand command;
+  command.entity = "entity/model";
+  command.kind = srsp::core::WorldCommandKind::kJointTorque;
+  command.joint = static_cast<std::size_t>(joint);
+  command.value = value;
+  world_.push_command(command);
+}
+
+double StudioWindow::commanded_joint_torque(int joint) const {
+  if (joint < 0) {
+    return 0.0;
+  }
+  return world_.joint_torque("entity/model", static_cast<std::size_t>(joint));
 }
 void StudioWindow::advance(int steps) {
   for (int i = 0; i < steps; ++i) {

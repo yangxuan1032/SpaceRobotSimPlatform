@@ -12,6 +12,7 @@
 #include <srsp/render/renderer.hpp>
 #include <srsp/render/scene.hpp>
 
+#include <cmath>
 #include <cstring>
 #include <string>
 
@@ -369,6 +370,23 @@ int run_ui_selftest(int argc, char** argv) {
     return 1;
   }
 
+  window.set_joint_torque(0, 5.0);
+  window.advance(2);
+  const double torque = window.commanded_joint_torque(0);
+  if (std::abs(torque - 5.0) > 1e-9) {
+    std::printf("FAIL: joint torque command not applied (%.3f)\n", torque);
+    return 1;
+  }
+  std::printf("PASS: joint torque command applied (%.1f N*m)\n", torque);
+  window.set_pid_enabled(true);
+  window.set_pid_target(0.2);
+  window.advance(3000);
+  const double reached = window.joint_position(0);
+  if (std::abs(reached - 0.2) > 0.01) {
+    std::printf("FAIL: PID joint1 reached %.3f, expected 0.2\n", reached);
+    return 1;
+  }
+  std::printf("PASS: PID joint1 reached %.3f rad\n", reached);
   std::printf("PASS: studio panels wired (bodies=%d, joints=%d, timeline=%d)\n",
               window.tree_body_count(), window.tree_joint_count(), window.timeline_maximum());
   return 0;
