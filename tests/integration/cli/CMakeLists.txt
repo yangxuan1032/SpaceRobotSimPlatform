@@ -195,3 +195,30 @@ if(TARGET srsp_sidecar)
     TIMEOUT 60
     PASS_REGULAR_EXPRESSION "\"ok\":true")
 endif()
+# B1: the trust level comes from the plugin manifest (trust_level), not only --trust.
+add_test(NAME integration.cli_demo_manifest_trust_inproc
+  COMMAND srsp_cli demo --transport inproc
+          --plugin $<TARGET_FILE:srsp_hello_plugin>
+          --manifest "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugin_trust_isolated.json")
+set_tests_properties(integration.cli_demo_manifest_trust_inproc PROPERTIES
+  TIMEOUT 30
+  WILL_FAIL TRUE)
+
+add_test(NAME integration.cli_demo_manifest_trust_managed
+  COMMAND srsp_cli demo --transport inproc
+          --plugin $<TARGET_FILE:srsp_hello_plugin>
+          --manifest "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugin_trust_managed.json")
+set_tests_properties(integration.cli_demo_manifest_trust_managed PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "\"ok\":true")
+
+if(TARGET srsp_sidecar)
+  add_test(NAME integration.cli_demo_manifest_trust_sidecar
+    COMMAND srsp_cli demo --transport sidecar
+            --plugin $<TARGET_FILE:srsp_hello_plugin>
+            --sidecar-exe $<TARGET_FILE:srsp_sidecar>
+            --manifest "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugin_trust_isolated.json")
+  set_tests_properties(integration.cli_demo_manifest_trust_sidecar PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "\"ok\":true")
+endif()

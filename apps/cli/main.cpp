@@ -50,6 +50,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <random>
 
 #if defined(_WIN32)
@@ -122,6 +123,47 @@ std::string read_text_file(const std::string& path) {
 }
 
 /// Verifies the loaded plugin against an `id@version#schema#api` lock line.
+namespace {
+
+/// Reads the trust level from --trust, else from the manifest's trust_level,
+/// else defaults to managed (T1).
+std::string trust_from_args(const std::vector<std::string>& args, bool* ok) {
+  *ok = true;
+  const std::string explicit_trust = option_value(args, "--trust");
+  if (!explicit_trust.empty()) {
+    return explicit_trust;
+  }
+  const std::string manifest = option_value(args, "--manifest");
+  if (manifest.empty()) {
+    return "managed";
+  }
+  const std::string text = read_text_file(manifest);
+  if (text.empty()) {
+    *ok = false;
+    return {};
+  }
+  const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
+  if (document.is_discarded() || !document.is_object()) {
+    *ok = false;
+    return {};
+  }
+  const int level = document.value("trust_level", 1);
+  switch (level) {
+    case 0:
+      return "builtin";
+    case 1:
+      return "managed";
+    case 2:
+      return "isolated";
+    case 3:
+      return "development";
+    default:
+      *ok = false;
+      return {};
+  }
+}
+
+}  // namespace
 bool verify_plugin_pin(srsp_context* ctx, const std::string& lock_path, std::string* error) {
   const std::string text = read_text_file(lock_path);
   if (text.empty()) {
@@ -827,7 +869,12 @@ int main(int argc, char** argv) {
   // Trust is a global selection: a sidecar-only plugin must not reach an
   // in-process path, whatever command was given (central trust check).
   {
-    const std::string trust_arg = option_value(args, "--trust");
+    bool trust_ok = true;
+    const std::string trust_arg = trust_from_args(args, &trust_ok);
+    if (!trust_ok) {
+      std::fputs("error: cannot read the plugin manifest trust_level\n", stderr);
+      return kExitFailure;
+    }
     const std::string transport_arg = option_value(args, "--transport");
     if ((trust_arg == "isolated" || trust_arg == "development") && transport_arg != "sidecar") {
       std::fprintf(stderr, "error: trust level '%s' is sidecar-only; use --transport sidecar\n",
