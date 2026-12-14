@@ -366,9 +366,32 @@ pwsh -File tools/packaging/Pack-Srsp.ps1 `
 `tools/packaging/srsp.iss` 是 Inno Setup 6 模板，直接使用上一节生成的 `stage/`：
 
 ```powershell
+# 一键构建（推荐）：缺工具时返回码 2 并给出安装提示
+pwsh -File tools/packaging/Build-Installer.ps1 -StageDir dist\stage -Version 0.1.0
+
+# 或直接调用 iscc
 iscc tools/packaging/srsp.iss /DStageDir=dist\stage /DVersion=0.1.0
 ```
 
+`Build-Installer.ps1` 的返回码：`0` 成功、`1` stage 不完整、`2` 未安装 Inno Setup、`3` 编译失败。
+
 产物：`dist/srsp-<version>-win64-setup.exe`。
 
-**状态：未验证。** 构建机未安装 Inno Setup，模板未在 CI 中执行，发布前需手工跑一次并检查安装/卸载/快捷方式。Release 包实测为 **14.71 MB / 48 项**（Debug 为 28.42 MB）。
+**状态（2026-12-01）：按用户安装变体已验证。**
+
+```powershell
+Build-Installer.ps1 -StageDir dist\stage -Version 0.1.0 -PerUser
+```
+
+实测：编译成功（31.7 MB）→ 静默安装（157 文件）→ 已安装 CLI 在 `PATH=System32` 下输出版本 → 静默卸载（目录与 `HKCU` 卸载项均清除）。
+
+未验证：默认的**管理员变体**需要 UAC，非交互会话无法应答；真实干净 VM 与代码签名仍缺。模板因此保留 `admin` 为默认，`-PerUser` 用于无提权安装与自动化测试。Release 包实测为 **44.97 MB / 154 项**（含依赖闭包；Debug 同结构）。
+## 包运行检查（干净机器近似）
+
+```powershell
+pwsh -File tools/packaging/Test-Package.ps1 -StageDir dist\stage -OutDir dist\runtime
+```
+
+以 `PATH=System32` 的子进程运行 `srsp-cli version`、`world --model ... --law pid`、`srsp-studio --snapshot`，任何对开发机 PATH 的依赖会直接启动失败。
+
+**局限**：它只证明包不依赖本机 PATH，不能替代真实干净 VM（系统组件、字体、权限仍需人工确认）。该检查已发现并修复一次真实缺陷：初版包缺少 `libsrsp_core.dll` 与 gRPC 依赖。

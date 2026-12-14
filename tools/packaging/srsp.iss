@@ -30,11 +30,21 @@ UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\..\dist
+#ifdef PerUser
+OutputBaseFilename=srsp-{#Version}-win64-user-setup
+#else
 OutputBaseFilename=srsp-{#Version}-win64-setup
+#endif
 WizardStyle=modern
+; Default is a machine-wide install; -PerUser builds a per-user variant that
+; needs no elevation (used by the automated install/uninstall check).
+#ifdef PerUser
+PrivilegesRequired=lowest
+#else
 PrivilegesRequired=admin
+#endif
+PrivilegesRequiredOverridesAllowed=commandline
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
