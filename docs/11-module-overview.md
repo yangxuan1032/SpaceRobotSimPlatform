@@ -126,7 +126,7 @@ core ← bridge ← apps
 
 `core` 不得依赖任何上层；`render`/`record` 互不依赖；插件的 C ABI 只经由 `core_api.h`。
 
-## 5. 测试覆盖（当前 84 项）
+## 5. 测试覆盖（当前 94 项）
 
 | 模块 | 代表测试 |
 |---|---|
@@ -164,11 +164,16 @@ core ← bridge ← apps
 | 控制律/分配矩阵 | `unit.assembly_dynamics`（PID 收敛、B 矩阵等价、饱和） |
 | 多插件装载、路由与故障隔离 | `unit.multi_plugin` |
 | 回放力参数比对 | `unit.run_metadata` |
-| 天体清单实例化 | `unit.world`（槽位、光照/引力生效、非法清单拒绝） |
+| 天体清单实例化 | `unit.world`、`integration.cli_world_celestial*` |
 | World 重置与重放 | `unit.world`（reset 后可从 0 重放） |
 | 包布局与哈希自检 | `integration.package_layout` |
+| 包运行（PATH 裁剪近似） | `integration.package_runtime` |
+| 插件锁定（B3） | `integration.cli_demo_pin*`、`integration.cli_soak_pin*` |
+| 信任路由（B1） | `integration.cli_demo_trust*`（T2/T3 只走边车） |
 | 装配体 + 控制律命令行闭环 | `integration.cli_world_assembly*` |
 | Studio 经 World 推进 | `visual.snapshot_*`（时间轴/状态走 World mover） |
+| Studio 关节力矩控件 | `integration.studio_ui*`（命令经 World 生效） |
+| Studio PID 控制面板 | `integration.studio_ui*`（3 s 内收敛到 0.2 rad） |
 | World 多实体/原子提交 | `unit.world` |
 | 环境采样/遮挡/二体传播/天体清单/SRP/梯度力矩 | `unit.environment` |
 | 传感器采样/相机位姿/拾取 | `unit.sensing` |

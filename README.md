@@ -3,7 +3,7 @@
 面向在轨服务、目标捕获、舱外装配与遥操作训练的空间机器人可视化仿真软件。
 采用 **平台 + 插件** 架构：机器人模型、动力学、空间环境、传感器、渲染与控制器以**版本化契约**协作，可独立分发与替换。
 
-> **当前状态（2026-11-28）**：架构基线 v0.1；`ctest` **84/84**，Debug 与 Release 均通过。
+> **当前状态（2026-11-28）**：架构基线 v0.1；`ctest` **94/94**，Debug 与 Release 均通过。
 > 组件化 Stage I/II 已收口：组件清单与装配、多实体 World（原子快照）、动力学统一（树实体委托）、控制律与分配、天体实例、多插件装载与故障隔离、回放力参数、Studio 经 World 推进、Release 性能门（semi 243 µs / world 8.2 µs）。
 > 规划与追溯见 [12 组件标准](docs/12-component-standard.md)、[01 §11](docs/01-architecture.md) 与 [03 实施计划](../../deepseek/Architecture-Redesign/03-implementation-plan.md)（模型本地）。
 
@@ -206,11 +206,11 @@ ctest --preset linux-gcc-debug
 
 | 项 | 状态 |
 |---|---|
-| GCC（MSYS2 UCRT64，Debug） | ✅ 构建 + `ctest` **84/84** |
-| GCC（MSYS2 UCRT64，Release） | ✅ 构建 + `ctest` **84/84**；`release_gate` 含性能门 PASSED |
+| GCC（MSYS2 UCRT64，Debug） | ✅ 构建 + `ctest` **94/94** |
+| GCC（MSYS2 UCRT64，Release） | ✅ 构建 + `ctest` **94/94**；`release_gate` 含性能门 PASSED |
 | 可视化后端 | ✅ Qt（软件）与 RHI（D3D11）均实测出图；无 GPU 时 RHI 快照 SKIP |
 | 性能（Release） | ✅ `bench_dynamics semi` 243 µs（≤300）、`bench_world` 8.2 µs（≤1000） |
-| 打包 | ✅ Release 包 14.71 MB / 48 项，哈希自检通过；安装器模板未验证 |
+| 打包 | ✅ Release 包 44.97 MB / 154 项（依赖闭包），哈希自检与 PATH 裁剪运行检查通过；安装器模板未验证 |
 | Clang / CLANG64 / MSVC / Linux | ⚠️ 本轮未验证 —— 不宣称通过 |
 | 文档与格式门 | ✅ `docs_check`、`format_check` 通过 |
 

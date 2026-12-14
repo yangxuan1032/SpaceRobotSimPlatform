@@ -437,9 +437,9 @@ gpt 设计包把“分布式集群”列为 v1 非目标；本项目的 M4 计�
 
 | 编号 | 事项 | 为什么后置 | 预留接口 | 触发条件 | 预估 |
 |---|---|---|---|---|---|
-| B1 | T2 边车隔离 + supervisor | **部分完成 2026-11-05**：`PluginHost::load(path, TrustLevel)` 在唯一进程内入口强制 `allows_in_process()`（隔离/开发级返回 `UNSUPPORTED`，已有测试）；CLI 已有一次性重启。剩余：心跳与退避、CLI 按 manifest 信任级别路由到边车 | `TransportKind` + 信任级别 | 有第三方插件 | 1 轮 |
+| B1 | T2 边车隔离 + supervisor | **部分完成 2026-11-05**：`PluginHost::load(path, TrustLevel)` 在唯一进程内入口强制 `allows_in_process()`（隔离/开发级返回 `UNSUPPORTED`，已有测试）；CLI 已有一次性重启。**2026-12-14 补**：CLI `--trust isolated|development` 在 inproc 被拒（exit 3），在 sidecar 正常调用；重启改为 3 次指数退避（`--retries` 可调）；剩余：心跳 | `TransportKind` + 信任级别 | 有第三方插件 | 1 轮 |
 | B2 | 插件侧订阅 ABI（`host->subscribe`） | 当前事件走内核调度足够 | host 表追加字段 + `struct_size` | 插件需自行监听事件 | 1 轮 |
-| B3 | 能力 pin/lockfile 强制校验 | 锁文件已能生成，强制需 UI/CLI 流程 | `run_metadata` + `check_selection()` | 多机部署 | 1 轮 |
+| B3 | 能力 pin/lockfile 强制校验 | **已完成 2026-12-01**：`srsp-cli demo|soak --lock <file>` 校验 id/版本，未 pin 或版本不符拒绝（5 条集成用例） | `run_metadata` + `check_selection()` | 多机部署 | 1 轮 |
 | B4 | 故障策略 `FaultPolicy{stop,disable,retry}` | **已完成 2026-11-05**：决策表 + `PluginHost` 接线（失败计数、`kDisable` 后拒绝后续调用），有插件级测试 | ✅ | 多插件编排 | 无 |
 | B5 | glTF 网格加载 | **已完成 2026-11-05**：GLB 解析 + Qt/RHI 两后端三角面片绘制（含缓存与失败回退） | `MeshSource::kGltf` + `load_glb()` | 场景需要外部模型 | ✅ |
 | B6 | ABA O(n) 求解 | 300 µs 已由半隐式达成 | `SolverKind::kArticulated` | 需要 RK4 精度 + 300 µs | 3 轮 |
