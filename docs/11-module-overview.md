@@ -162,6 +162,8 @@ core ← bridge ← apps
 | 装配编译/挂载校验 | `unit.assembly` |
 | 树实体经 World 委托动力学 | `unit.assembly_dynamics` |
 | 控制律/分配矩阵 | `unit.assembly_dynamics`（PID 收敛、B 矩阵等价、饱和） |
+| 控制分配生产路径 | `unit.assembly_dynamics`（可用） |
+| 世界健康事件 | `unit.world`（wheel_saturation / propellant_exhausted） |
 | 多插件装载、路由与故障隔离 | `unit.multi_plugin` |
 | 回放力参数比对 | `unit.run_metadata` |
 | 天体清单实例化 | `unit.world`、`integration.cli_world_celestial*` |

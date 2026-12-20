@@ -825,6 +825,11 @@ int run_world(const std::vector<std::string>& args) {
   }
 
   std::uint64_t events = 0;
+  std::uint64_t health_events = 0;
+  world.on_event = [&](const srsp::core::WorldEvent& event) {
+    (void)event;
+    ++health_events;
+  };
   world.on_commit = [&](const srsp::core::SnapshotId& id,
                         const std::vector<srsp::core::WorldEntity>& states) {
     ++events;
@@ -845,11 +850,14 @@ int run_world(const std::vector<std::string>& args) {
   if (recording) {
     writer.close();
   }
-  std::printf("world steps=%llu generation=%llu events=%llu entities=%zu celestial=%s record=%s\n",
-              static_cast<unsigned long long>(world.step_index()),
-              static_cast<unsigned long long>(world.latest_id().generation),
-              static_cast<unsigned long long>(events), world.entities().size(),
-              celestial_id.c_str(), record_path.empty() ? "none" : record_path.c_str());
+  std::printf(
+      "world steps=%llu generation=%llu events=%llu entities=%zu celestial=%s record=%s "
+      "health=%llu\n",
+      static_cast<unsigned long long>(world.step_index()),
+      static_cast<unsigned long long>(world.latest_id().generation),
+      static_cast<unsigned long long>(events), world.entities().size(), celestial_id.c_str(),
+      record_path.empty() ? "none" : record_path.c_str(),
+      static_cast<unsigned long long>(health_events));
   return 0;
 }
 

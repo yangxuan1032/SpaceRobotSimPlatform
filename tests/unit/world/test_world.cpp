@@ -643,3 +643,57 @@ TEST_CASE("a non-finite joint torque is rejected", "[world][command]") {
   CHECK(error.find("joint torque") != std::string::npos);
   CHECK(world.step_index() == 0u);
 }
+TEST_CASE("health events report wheel saturation", "[world][health]") {
+  World world;
+  std::vector<srsp::core::WorldEvent> events;
+  world.on_event = [&](const srsp::core::WorldEvent& event) { events.push_back(event); };
+  std::string error;
+  WorldEntity craft;
+  craft.id = "entity/craft";
+  craft.mass_kg = 100.0;
+  craft.inertia = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+  craft.wheel_max_momentum_nms = 0.05;
+  craft.position_m = {7.0e6, 0.0, 0.0};
+  craft.velocity_m_s = {0.0, srsp::core::circular_speed(3.986004418e14, 7.0e6), 0.0};
+  REQUIRE(world.add_entity(craft, &error));
+  world.set_environment(sun_and_earth());
+  WorldCommand command;
+  command.entity = "entity/craft";
+  command.kind = srsp::core::WorldCommandKind::kSetWheelTorque;
+  command.value = 1.0;
+  world.push_command(command);
+  for (int i = 0; i < 5; ++i) {
+    REQUIRE(world.step(0.1, &error));
+  }
+  bool saturated = false;
+  for (const auto& event : events) {
+    if (event.kind == "wheel_saturation" && event.entity == "entity/craft") {
+      saturated = true;
+    }
+  }
+  CHECK(saturated);
+}
+
+TEST_CASE("health events report propellant exhaustion", "[world][health]") {
+  World world;
+  std::vector<srsp::core::WorldEvent> events;
+  world.on_event = [&](const srsp::core::WorldEvent& event) { events.push_back(event); };
+  std::string error;
+  WorldEntity tug;
+  tug.id = "entity/tug";
+  tug.mass_kg = 100.0;
+  tug.propellant_kg = 0.005;
+  tug.isp_s = 300.0;
+  tug.thrust_n = 100.0;
+  REQUIRE(world.add_entity(tug, &error));
+  for (int i = 0; i < 100; ++i) {
+    REQUIRE(world.step(0.01, &error));
+  }
+  bool exhausted = false;
+  for (const auto& event : events) {
+    if (event.kind == "propellant_exhausted" && event.entity == "entity/tug") {
+      exhausted = true;
+    }
+  }
+  CHECK(exhausted);
+}

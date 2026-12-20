@@ -458,6 +458,9 @@ bool World::step(double dt, std::string* error) {
         const double next = entity.wheel_momentum_nms + entity.wheel_torque_nm * dt;
         const double clamped =
             std::clamp(next, -entity.wheel_max_momentum_nms, entity.wheel_max_momentum_nms);
+        if (clamped != next && on_event) {
+          on_event(WorldEvent{"wheel_saturation", entity.id, next - clamped});
+        }
         const double applied = (clamped - entity.wheel_momentum_nms) / dt;
         entity.wheel_momentum_nms = clamped;
         tau_body[0] -= applied;
@@ -467,6 +470,9 @@ bool World::step(double dt, std::string* error) {
           std::abs(entity.wheel_momentum_nms) >= entity.wheel_max_momentum_nms * 0.99) {
         const double delta =
             std::min(std::abs(entity.wheel_momentum_nms), entity.desaturation_torque_nm * dt);
+        if (on_event) {
+          on_event(WorldEvent{"wheel_desaturation", entity.id, delta});
+        }
         const double sign = entity.wheel_momentum_nms > 0.0 ? 1.0 : -1.0;
         entity.wheel_momentum_nms -= sign * delta;
         tau_body[0] += sign * delta / dt;
@@ -475,6 +481,12 @@ bool World::step(double dt, std::string* error) {
               entity.desaturation_torque_nm / (entity.isp_s * 9.80665) * dt, entity.propellant_kg);
           entity.propellant_kg -= burned;
           entity.mass_kg -= burned;
+          if (entity.propellant_kg <= 0.0) {
+            entity.propellant_kg = 0.0;
+            if (on_event) {
+              on_event(WorldEvent{"propellant_exhausted", entity.id, 0.0});
+            }
+          }
         }
       }
       entity.last_torque_nm = tau_body;
@@ -521,6 +533,9 @@ bool World::step(double dt, std::string* error) {
       if (entity.propellant_kg <= 0.0) {
         entity.propellant_kg = 0.0;
         entity.thrust_n = 0.0;
+        if (on_event) {
+          on_event(WorldEvent{"propellant_exhausted", entity.id, 0.0});
+        }
       }
     }
     update_mass_properties(&entity);

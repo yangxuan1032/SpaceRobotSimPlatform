@@ -73,6 +73,13 @@ struct WorldEntity {
  * commit, which is how a tree entity delegates to RigidBodyDynamics without
  * the kernel depending on the dynamics library.
  */
+/** @brief A health-relevant state transition emitted during a step. */
+struct WorldEvent {
+  std::string kind;    ///< "wheel_saturation", "wheel_desaturation" or "propellant_exhausted".
+  std::string entity;  ///< Target entity id.
+  double value = 0.0;  ///< Excess momentum, desaturation delta or zero.
+};
+
 using EntityMover =
     std::function<bool(WorldEntity*, double dt, const Vec3& gravity_m_s2, std::string* error)>;
 
@@ -204,6 +211,9 @@ class World {
 
   /** @brief Called after every committed step, before the next step begins. */
   std::function<void(const SnapshotId&, const std::vector<WorldEntity>&)> on_commit;
+
+  /** @brief Receives health transitions during a step (saturation, depletion). */
+  std::function<void(const WorldEvent&)> on_event;
 
   /** @brief Bytes per entity in the encoded snapshot. */
   static constexpr std::size_t kBytesPerEntity = 64 + 14 * sizeof(double);
