@@ -25,3 +25,40 @@ set_tests_properties(integration.package_runtime PROPERTIES
   TIMEOUT 300
   DEPENDS integration.package_layout
   PASS_REGULAR_EXPRESSION "runtime checks passed")
+# W9: .srpkg packaging, checksum verification and install (unsigned path).
+add_test(NAME integration.plugin_package_build
+  COMMAND ${SRSP_POWERSHELL} -NoProfile -ExecutionPolicy Bypass
+          -File ${CMAKE_SOURCE_DIR}/tools/packaging/New-PluginPackage.ps1
+          -PluginDir ${CMAKE_BINARY_DIR}/plugins/org.srsp.examples.hello
+          -OutDir ${CMAKE_BINARY_DIR}/plugin-pkg)
+set_tests_properties(integration.plugin_package_build PROPERTIES
+  TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "org.srsp.examples.hello-0.1.0.srpkg")
+
+add_test(NAME integration.plugin_package_verify
+  COMMAND ${SRSP_POWERSHELL} -NoProfile -ExecutionPolicy Bypass
+          -File ${CMAKE_SOURCE_DIR}/tools/packaging/Test-PluginPackage.ps1
+          -Package ${CMAKE_BINARY_DIR}/plugin-pkg/org.srsp.examples.hello-0.1.0.srpkg
+          -AllowUnsigned
+          -InstallRoot ${CMAKE_BINARY_DIR}/plugin-install)
+set_tests_properties(integration.plugin_package_verify PROPERTIES
+  TIMEOUT 120
+  DEPENDS integration.plugin_package_build
+  PASS_REGULAR_EXPRESSION "PASS: plugin package")
+
+add_test(NAME integration.plugin_package_unsigned_rejected
+  COMMAND ${SRSP_POWERSHELL} -NoProfile -ExecutionPolicy Bypass
+          -File ${CMAKE_SOURCE_DIR}/tools/packaging/Test-PluginPackage.ps1
+          -Package ${CMAKE_BINARY_DIR}/plugin-pkg/org.srsp.examples.hello-0.1.0.srpkg)
+set_tests_properties(integration.plugin_package_unsigned_rejected PROPERTIES
+  TIMEOUT 120
+  DEPENDS integration.plugin_package_build
+  WILL_FAIL TRUE)
+add_test(NAME integration.plugin_package_rollback
+  COMMAND ${SRSP_POWERSHELL} -NoProfile -ExecutionPolicy Bypass
+          -File ${CMAKE_SOURCE_DIR}/tools/packaging/Test-PluginRollback.ps1
+          -PluginDir ${CMAKE_BINARY_DIR}/plugins/org.srsp.examples.hello
+          -OutDir ${CMAKE_BINARY_DIR}/plugin-rollback)
+set_tests_properties(integration.plugin_package_rollback PROPERTIES
+  TIMEOUT 120
+  PASS_REGULAR_EXPRESSION "PASS: plugin rollback keeps two versions")
