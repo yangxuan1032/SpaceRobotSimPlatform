@@ -153,6 +153,52 @@ EnvironmentSample evaluate_environment(const EnvironmentSpec& spec, const Vec3& 
   return sample;
 }
 
+Vec3 celestial_position(const CelestialBody& body, double time_s) {
+  if (body.ephemeris != CelestialBody::EphemerisKind::kKepler || body.semi_major_axis_m <= 0.0 ||
+      body.kepler_mu <= 0.0) {
+    return body.position_m;
+  }
+  const double a = body.semi_major_axis_m;
+  const double e = body.eccentricity;
+  const double n = std::sqrt(body.kepler_mu / (a * a * a));
+  const double mean = body.mean_anomaly_rad + n * time_s;
+  double eccentric = mean;
+  for (int iteration = 0; iteration < 12; ++iteration) {
+    eccentric -= (eccentric - e * std::sin(eccentric) - mean) /
+                 std::max(1e-12, 1.0 - e * std::cos(eccentric));
+  }
+  const double true_anomaly = 2.0 * std::atan2(std::sqrt(1.0 + e) * std::sin(0.5 * eccentric),
+                                               std::sqrt(1.0 - e) * std::cos(0.5 * eccentric));
+  const double radius = a * (1.0 - e * std::cos(eccentric));
+  // Perifocal basis, then rotate by arg_perigee, inclination and RAAN.
+  const double cos_omega = std::cos(body.arg_perigee_rad);
+  const double sin_omega = std::sin(body.arg_perigee_rad);
+  const double cos_i = std::cos(body.inclination_rad);
+  const double sin_i = std::sin(body.inclination_rad);
+  const double cos_raan = std::cos(body.raan_rad);
+  const double sin_raan = std::sin(body.raan_rad);
+  const double cos_nu = std::cos(true_anomaly);
+  const double sin_nu = std::sin(true_anomaly);
+  const double x1 = radius * (cos_omega * cos_nu - sin_omega * sin_nu);
+  const double y1 = radius * (sin_omega * cos_nu + cos_omega * sin_nu);
+  const Vec3 position{(cos_raan * x1 - sin_raan * y1 * cos_i),
+                      (sin_raan * x1 + cos_raan * y1 * cos_i), (y1 * sin_i)};
+  for (double value : position) {
+    if (!std::isfinite(value)) {
+      return body.position_m;
+    }
+  }
+  return position;
+}
+
+EnvironmentSample evaluate_environment(const EnvironmentSpec& spec, const Vec3& entity_position,
+                                       double time_s) {
+  EnvironmentSpec positioned = spec;
+  positioned.sun.position_m = celestial_position(spec.sun, time_s);
+  positioned.earth.position_m = celestial_position(spec.earth, time_s);
+  positioned.moon.position_m = celestial_position(spec.moon, time_s);
+  return evaluate_environment(positioned, entity_position);
+}
 bool propagate_orbit(const EnvironmentSpec& spec, OrbitState* state, double dt) {
   if (state == nullptr || !std::isfinite(dt) || dt <= 0.0) {
     return false;
@@ -214,6 +260,8 @@ bool celestial_from_manifest(const std::string& json_text, CelestialBody* body,
   double j2 = 0.0;
   double reference = 0.0;
   Vec3 position{};
+  bool kepler = false;
+  std::array<double, 7> elements{};
   const auto& properties = document.contains("params") && document["params"].contains("properties")
                                ? document["params"]["properties"]
                                : nlohmann::json::object();
@@ -241,6 +289,21 @@ bool celestial_from_manifest(const std::string& json_text, CelestialBody* body,
     if (std::sscanf(text.c_str(), "fixed:%lf,%lf,%lf", &x, &y, &z) == 3) {
       position = {x, y, z};
     }
+    if (text.rfind("kepler:", 0) == 0) {
+      double a = 0.0;
+      double e = 0.0;
+      double inclination = 0.0;
+      double raan = 0.0;
+      double argp = 0.0;
+      double mean0 = 0.0;
+      double mu = 0.0;
+      if (std::sscanf(text.c_str(), "kepler:%lf,%lf,%lf,%lf,%lf,%lf,%lf", &a, &e, &inclination,
+                      &raan, &argp, &mean0, &mu) == 7 &&
+          a > 0.0 && mu > 0.0 && e >= 0.0 && e < 1.0) {
+        kepler = true;
+        elements = {a, e, inclination, raan, argp, mean0, mu};
+      }
+    }
   }
   if (mu <= 0.0) {
     if (error != nullptr) {
@@ -260,6 +323,16 @@ bool celestial_from_manifest(const std::string& json_text, CelestialBody* body,
   body->j2 = j2;
   body->reference_radius_m = reference;
   body->position_m = position;
+  if (kepler) {
+    body->ephemeris = CelestialBody::EphemerisKind::kKepler;
+    body->semi_major_axis_m = elements[0];
+    body->eccentricity = elements[1];
+    body->inclination_rad = elements[2];
+    body->raan_rad = elements[3];
+    body->arg_perigee_rad = elements[4];
+    body->mean_anomaly_rad = elements[5];
+    body->kepler_mu = elements[6];
+  }
   return true;
 }
 

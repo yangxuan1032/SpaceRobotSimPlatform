@@ -697,3 +697,14 @@ TEST_CASE("health events report propellant exhaustion", "[world][health]") {
   }
   CHECK(exhausted);
 }
+TEST_CASE("world time advances with successful steps and resets", "[world]") {
+  World world;
+  WorldEntity entity;
+  entity.id = "entity/a";
+  std::string error;
+  REQUIRE(world.add_entity(entity, &error));
+  REQUIRE(world.step(0.5, &error));
+  CHECK(world.time_s() == 0.5);
+  world.reset();
+  CHECK(world.time_s() == 0.0);
+}

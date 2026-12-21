@@ -144,6 +144,9 @@ class World {
   /** @brief Number of committed steps. */
   [[nodiscard]] std::uint64_t step_index() const noexcept { return step_index_; }
 
+  /** @brief Simulated time advanced by successful steps (seconds). */
+  [[nodiscard]] double time_s() const noexcept { return time_s_; }
+
   /** @brief Id of the newest published snapshot. */
   [[nodiscard]] SnapshotId latest_id() const { return store_.latest_id(); }
 
@@ -248,6 +251,7 @@ class World {
   std::map<std::string, std::map<std::size_t, double>> joint_torques_;
   SnapshotStore store_;
   std::uint64_t step_index_ = 0;
+  double time_s_ = 0.0;
 };
 
 }  // namespace srsp::core

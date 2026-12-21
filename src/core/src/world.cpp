@@ -152,6 +152,7 @@ void World::reset() {
   pending_.clear();
   joint_torques_.clear();
   step_index_ = 0;
+  time_s_ = 0.0;
 }
 double World::joint_torque(const std::string& entity, std::size_t joint) const {
   const auto entity_it = joint_torques_.find(entity);
@@ -344,7 +345,7 @@ bool World::step(double dt, std::string* error) {
     if (mover != nullptr) {
       Vec3 gravity{};
       if (environment_.has_value()) {
-        gravity = evaluate_environment(*environment_, entity.position_m).gravity_m_s2;
+        gravity = evaluate_environment(*environment_, entity.position_m, time_s_).gravity_m_s2;
       }
       std::string mover_error;
       if (!(*mover)(&entity, dt, gravity, &mover_error)) {
@@ -366,7 +367,7 @@ bool World::step(double dt, std::string* error) {
       const EnvironmentSpec& spec = *environment_;
       const auto acceleration_at = [&](const std::array<double, 3>& p,
                                        const std::array<double, 3>& v) {
-        const EnvironmentSample sample = evaluate_environment(spec, p);
+        const EnvironmentSample sample = evaluate_environment(spec, p, time_s_);
         auto acceleration = sample.gravity_m_s2;
         acceleration[0] += entity.thrust_n / entity.mass_kg;
         const Vec3 srp = solar_radiation_pressure_acceleration(sample, entity.area_m2,
@@ -416,7 +417,7 @@ bool World::step(double dt, std::string* error) {
       }
       // Torque diagnostics: pressure-centre offset crossed with the total
       // aerodynamic and solar force (attitude integration is a later step).
-      const EnvironmentSample sample = evaluate_environment(spec, entity.position_m);
+      const EnvironmentSample sample = evaluate_environment(spec, entity.position_m, time_s_);
       const Vec3 srp = solar_radiation_pressure_acceleration(sample, entity.area_m2, entity.mass_kg,
                                                              entity.reflectivity);
       const Vec3 drag =
@@ -553,6 +554,7 @@ bool World::step(double dt, std::string* error) {
   entities_ = std::move(next);
   pending_.clear();
   ++step_index_;
+  time_s_ += dt;
   if (on_commit) {
     on_commit(store_.latest_id(), entities_);
   }

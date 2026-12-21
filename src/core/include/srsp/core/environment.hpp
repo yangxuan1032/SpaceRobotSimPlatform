@@ -27,6 +27,20 @@ struct CelestialBody {
   double j2 = 0.0;                  ///< Zonal coefficient (0 disables the term).
   double reference_radius_m = 0.0;  ///< Radius used by J2.
   Vec3 position_m{};                ///< Inertial position at t = 0 (fixed during a run).
+
+  /** @brief How the body's position evolves over time. */
+  enum class EphemerisKind {
+    kFixed = 0,   ///< position_m is constant.
+    kKepler = 1,  ///< Two-body Kepler elements around the inertial origin.
+  };
+  EphemerisKind ephemeris = EphemerisKind::kFixed;
+  double semi_major_axis_m = 0.0;
+  double eccentricity = 0.0;
+  double inclination_rad = 0.0;
+  double raan_rad = 0.0;
+  double arg_perigee_rad = 0.0;
+  double mean_anomaly_rad = 0.0;
+  double kepler_mu = 0.0;  ///< Gravitational parameter that sets the mean motion.
 };
 
 /** @brief Exponential atmosphere (disabled unless enabled is true). */
@@ -66,6 +80,18 @@ struct EnvironmentSample {
  */
 [[nodiscard]] EnvironmentSample evaluate_environment(const EnvironmentSpec& spec,
                                                      const Vec3& entity_position);
+
+/**
+ * @brief Samples the environment at simulated time @p time_s.
+ *
+ * Kepler bodies move according to their elements; fixed bodies keep
+ * position_m. The two-argument overload is equivalent to time_s = 0.
+ */
+[[nodiscard]] EnvironmentSample evaluate_environment(const EnvironmentSpec& spec,
+                                                     const Vec3& entity_position, double time_s);
+
+/** @brief Position of @p body at @p time_s (Kepler elements or fixed). */
+[[nodiscard]] Vec3 celestial_position(const CelestialBody& body, double time_s);
 
 /** @brief Two-body state used by the propagator. */
 struct OrbitState {

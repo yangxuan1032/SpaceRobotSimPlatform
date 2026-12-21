@@ -189,3 +189,53 @@ TEST_CASE("gravity-gradient torque vanishes on a principal axis", "[environment]
       srsp::core::gravity_gradient_torque(kEarthMu, {4.949747468e6, 0.0, 4.949747468e6}, inertia);
   CHECK(srsp::core::norm(tilted) > 1e-9);
 }
+TEST_CASE("kepler elements move a circular body", "[environment]") {
+  srsp::core::CelestialBody body;
+  body.ephemeris = srsp::core::CelestialBody::EphemerisKind::kKepler;
+  body.semi_major_axis_m = 7.0e6;
+  body.eccentricity = 0.0;
+  body.kepler_mu = 3.986004418e14;
+  const double period =
+      2.0 * 3.14159265358979323846 * std::sqrt(7.0e6 * 7.0e6 * 7.0e6 / body.kepler_mu);
+  const auto start = srsp::core::celestial_position(body, 0.0);
+  CHECK(std::abs(start[0] - 7.0e6) < 1e-3);
+  CHECK(std::abs(start[1]) < 1e-3);
+  const auto quarter = srsp::core::celestial_position(body, period * 0.25);
+  CHECK(std::abs(quarter[0]) < 1e-3);
+  CHECK(std::abs(quarter[1] - 7.0e6) < 1e-3);
+  const auto half = srsp::core::celestial_position(body, period * 0.5);
+  CHECK(std::abs(half[0] + 7.0e6) < 1e-3);
+  CHECK(std::abs(half[1]) < 1e-3);
+}
+
+TEST_CASE("a kepler manifest is parsed", "[environment]") {
+  const std::string json = R"({
+    "schema": "srsp.component/1", "kind": "env.celestial", "id": "org.srsp.env.sun",
+    "version": "1.0.0",
+    "params": {"type": "object", "properties": {
+      "mu": {"type": "number", "default": 1.32712440018e20},
+      "radius_m": {"type": "number", "default": 696340000.0},
+      "ephemeris": {"type": "string", "default": "kepler:1.496e11,0.0167,0,0,0,0,3.986004418e14"}}}})";
+  srsp::core::CelestialBody body;
+  std::string error;
+  REQUIRE(srsp::core::celestial_from_manifest(json, &body, &error));
+  CHECK(body.ephemeris == srsp::core::CelestialBody::EphemerisKind::kKepler);
+  CHECK(std::abs(body.semi_major_axis_m - 1.496e11) < 1e4);
+  CHECK(std::abs(body.eccentricity - 0.0167) < 1e-6);
+  CHECK(std::abs(body.kepler_mu - 3.986004418e14) < 1e6);
+}
+
+TEST_CASE("environment evaluation follows time", "[environment]") {
+  srsp::core::EnvironmentSpec spec;
+  spec.earth.mu = 3.986004418e14;
+  spec.earth.radius_m = 6.371e6;
+  spec.sun.ephemeris = srsp::core::CelestialBody::EphemerisKind::kKepler;
+  spec.sun.semi_major_axis_m = 1.496e11;
+  spec.sun.kepler_mu = 1.32712440018e20;
+  const double year =
+      2.0 * 3.14159265358979323846 * std::sqrt(1.496e11 * 1.496e11 * 1.496e11 / spec.sun.kepler_mu);
+  const auto at_start = srsp::core::evaluate_environment(spec, {7.0e6, 0.0, 0.0}, 0.0);
+  const auto at_quarter = srsp::core::evaluate_environment(spec, {7.0e6, 0.0, 0.0}, year * 0.25);
+  CHECK(at_start.sun_direction[0] > 0.9);
+  CHECK(at_quarter.sun_direction[1] > 0.9);
+}
