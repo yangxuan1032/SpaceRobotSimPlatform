@@ -238,6 +238,8 @@ int run_sidecar_demo(const std::vector<std::string>& args) {
   const std::string sidecar_script = option_value(args, "--sidecar-script");
   const bool restart_enabled = option_value(args, "--no-restart").empty();
   const std::string retries_text = option_value(args, "--retries");
+  const std::string heartbeat_text = option_value(args, "--heartbeat-ms");
+  const int heartbeat_ms = heartbeat_text.empty() ? 0 : std::atoi(heartbeat_text.c_str());
   const int max_attempts = retries_text.empty() ? 3 : std::max(1, std::atoi(retries_text.c_str()));
   std::vector<std::string> child_args;
   if (!sidecar_script.empty()) {

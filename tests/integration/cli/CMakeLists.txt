@@ -222,3 +222,14 @@ if(TARGET srsp_sidecar)
     TIMEOUT 60
     PASS_REGULAR_EXPRESSION "\"ok\":true")
 endif()
+# B1: --heartbeat-ms pings the sidecar before the call; a dead process fails.
+if(TARGET srsp_sidecar)
+  add_test(NAME integration.cli_demo_sidecar_heartbeat
+    COMMAND srsp_cli demo --transport sidecar
+            --plugin $<TARGET_FILE:srsp_hello_plugin>
+            --sidecar-exe $<TARGET_FILE:srsp_sidecar>
+            --heartbeat-ms 100)
+  set_tests_properties(integration.cli_demo_sidecar_heartbeat PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "\"ok\":true")
+endif()
