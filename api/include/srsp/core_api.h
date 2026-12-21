@@ -157,6 +157,17 @@ SRSP_CORE_API srsp_status SRSP_CALL srsp_load_plugin(srsp_context* ctx, srsp_str
                                                      srsp_error* err);
 
 /** @brief Unloads the current plugin. @brief_zh 卸载当前插件。 */
+/**
+ * @brief Loads a plugin only when it matches an entry in a lock file.
+ * @brief_zh 仅当插件匹配锁文件条目时才装载。
+ *
+ * The lock file uses the canonical line form `id@version#schema#api`.
+ * A missing pin returns SRSP_E_NOT_FOUND; a version mismatch unloads the
+ * plugin and returns SRSP_E_VERSION_MISMATCH.
+ */
+SRSP_CORE_API srsp_status SRSP_CALL srsp_load_plugin_pinned(srsp_context* ctx,
+                                                            srsp_str library_path,
+                                                            srsp_str lock_path, srsp_error* err);
 SRSP_CORE_API srsp_status SRSP_CALL srsp_unload_plugin(srsp_context* ctx, srsp_error* err);
 
 /** @brief Starts the simulation clock. @brief_zh 启动仿真时钟。 */

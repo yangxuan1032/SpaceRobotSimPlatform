@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <cstdlib>
+#include <fstream>
 #include <new>
 
 #if defined(_WIN32)
@@ -121,6 +122,34 @@ srsp_status SRSP_CALL ctx_alloc(void*, uint64_t size, uint64_t alignment, void**
   return *out != nullptr ? SRSP_OK : SRSP_E_OUT_OF_MEMORY;
 }
 
+namespace {
+
+/// Returns 1 when the lock pins id at version, 0 when it does not pin id, and
+/// -1 when id is pinned at another version.
+int lock_pin_state(const std::string& lock_path, const std::string& id,
+                   const std::string& version) {
+  std::ifstream input(lock_path, std::ios::binary);
+  if (!input) {
+    return 0;
+  }
+  std::string line;
+  while (std::getline(input, line)) {
+    if (line.empty() || line[0] == '#') {
+      continue;
+    }
+    const std::size_t at = line.find('@');
+    if (at == std::string::npos || line.substr(0, at) != id) {
+      continue;
+    }
+    const std::size_t hash = line.find('#', at);
+    const std::string locked =
+        line.substr(at + 1, hash == std::string::npos ? std::string::npos : hash - at - 1);
+    return locked == version ? 1 : -1;
+  }
+  return 0;
+}
+
+}  // namespace
 void SRSP_CALL ctx_free(void*, void* ptr) {
 #if defined(_WIN32)
   _aligned_free(ptr);
@@ -298,6 +327,45 @@ SRSP_CORE_API srsp_status SRSP_CALL srsp_load_plugin(srsp_context* ctx, srsp_str
     message = "plugin \x27" + id + "\x27 is already loaded";
     set_error(err, SRSP_E_INVALID_STATE, message.c_str());
     return SRSP_E_INVALID_STATE;
+  }
+  status = host->init(srsp_str{}, err);
+  if (status != SRSP_OK) {
+    host->unload();
+    return status;
+  }
+  ctx->plugin_index[id] = ctx->hosts.size();
+  ctx->hosts.push_back(std::move(host));
+  return SRSP_OK;
+}
+
+SRSP_CORE_API srsp_status SRSP_CALL srsp_load_plugin_pinned(srsp_context* ctx,
+                                                            srsp_str library_path,
+                                                            srsp_str lock_path, srsp_error* err) {
+  if (ctx == nullptr) {
+    set_error(err, SRSP_E_INVALID_ARGUMENT, "context is null");
+    return SRSP_E_INVALID_ARGUMENT;
+  }
+  auto host = std::make_unique<srsp::core::PluginHost>(make_services(ctx));
+  srsp_status status = host->load(
+      std::string_view(library_path.data != nullptr ? library_path.data : "", library_path.size),
+      err);
+  if (status != SRSP_OK) {
+    return status;
+  }
+  const std::string id = host->plugin_id();
+  const srsp_plugin_v1* plugin = host->plugin();
+  const std::string version =
+      plugin != nullptr && plugin->version != nullptr ? plugin->version : "";
+  const std::string lock(lock_path.data != nullptr ? lock_path.data : "", lock_path.size);
+  const int pin = lock_pin_state(lock, id, version);
+  if (pin != 1) {
+    host->unload();
+    if (pin < 0) {
+      set_error(err, SRSP_E_VERSION_MISMATCH, "plugin version does not match the lock");
+      return SRSP_E_VERSION_MISMATCH;
+    }
+    set_error(err, SRSP_E_NOT_FOUND, "plugin is not pinned by the lock");
+    return SRSP_E_NOT_FOUND;
   }
   status = host->init(srsp_str{}, err);
   if (status != SRSP_OK) {

@@ -62,5 +62,5 @@ if(TARGET srsp_core AND TARGET srsp_hello_plugin AND TARGET srsp_second_plugin A
   add_test(NAME unit.multi_plugin COMMAND test_multi_plugin)
   set_tests_properties(unit.multi_plugin PROPERTIES
     TIMEOUT 60
-    ENVIRONMENT "SRSP_TEST_PLUGIN=$<TARGET_FILE:srsp_hello_plugin>;SRSP_TEST_PLUGIN2=$<TARGET_FILE:srsp_second_plugin>;SRSP_TEST_PLUGIN3=$<TARGET_FILE:srsp_failing_plugin>")
+    ENVIRONMENT "SRSP_TEST_PLUGIN=$<TARGET_FILE:srsp_hello_plugin>;SRSP_TEST_PLUGIN2=$<TARGET_FILE:srsp_second_plugin>;SRSP_TEST_PLUGIN3=$<TARGET_FILE:srsp_failing_plugin>;SRSP_TEST_PIN_OK=${CMAKE_SOURCE_DIR}/tests/integration/cli/fixtures/hello_pin_ok.lock;SRSP_TEST_PIN_BAD=${CMAKE_SOURCE_DIR}/tests/integration/cli/fixtures/hello_pin_old.lock")
 endif()
