@@ -50,6 +50,10 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $root 'org.s
 $signed = Join-Path $OutDir 'org.srsp.examples.hello-0.1.1.srpkg'
 $key = Join-Path $OutDir 'key.pem'
 $openssl = 'C:\msys64\ucrt64\bin\openssl.exe'
+if (-not (Test-Path -LiteralPath $openssl)) {
+    $found = Get-Command openssl -ErrorAction SilentlyContinue
+    if ($found) { $openssl = $found.Source } else { throw 'openssl is required' }
+}
 & $openssl genpkey -algorithm ED25519 -out $key 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'openssl key generation failed' }
 $public = Join-Path $OutDir 'hello.pub'
