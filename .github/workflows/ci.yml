@@ -36,6 +36,9 @@ jobs:
             mingw-w64-ucrt-x86_64-xxhash
             mingw-w64-ucrt-x86_64-protobuf
             mingw-w64-ucrt-x86_64-grpc
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-shadertools
+            mingw-w64-ucrt-x86_64-qt6-tools
             mingw-w64-ucrt-x86_64-python
             mingw-w64-ucrt-x86_64-python-jsonschema
             mingw-w64-ucrt-x86_64-python-yaml
