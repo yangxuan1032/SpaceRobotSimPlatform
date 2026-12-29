@@ -459,26 +459,28 @@ cmake --install deepseek/Temp/build/win-ucrt64-release --prefix dist/srsp-1.0.0-
 
 ## 10. CI
 
-工作流文件：`.github/workflows/ci.yml`（2026-10-24 落地，替代本文档早期的草案）。
+工作流文件：`.github/workflows/ci.yml`。
+
+**2026-12-29 起 Linux CI 暂停**：按用户要求取消 GitHub 上的 Linux（Ubuntu）CI 任务；`docs` 检查改到 Windows runner 执行，仓库不再使用 `ubuntu-*` runner。
 
 | Job | Runner | 内容 |
 |---|---|---|
 | `windows-ucrt64` | `windows-latest` + `msys2/setup-msys2` (UCRT64) | 安装 GCC/CMake/Ninja/Catch2/nlohmann-json/protobuf/gRPC/python(jsonschema,yaml) → `win-ucrt64-debug` 配置、构建、`ctest` |
-| `linux-gcc` | `ubuntu-24.04` | apt 安装 cmake/ninja/g++/python3(+jsonschema,yaml)/libprotobuf/libgrpc++/nlohmann/catch2 → `linux-gcc-debug` 配置、构建、`ctest` |
-| `docs` | `ubuntu-24.04` | `python3 tests/docs/check_docs.py`：JSON/YAML 解析 + Markdown 相对链接 |
+| `docs` | `windows-latest` + `actions/setup-python` | `python tests/docs/check_docs.py`：JSON/YAML 解析 + Markdown 相对链接 |
 
 约定：
 
-- 三个 job 都设置 `SRSP_AI_MODEL=ci`，构建目录落在 `ci/Temp/build/<preset>`（已被 `.gitignore` 忽略）；
+- 两个 job 都设置 `SRSP_AI_MODEL=ci`，构建目录落在 `ci/Temp/build/<preset>`（已被 `.gitignore` 忽略）；
 - 门禁：构建 + 单测 + 契约测试必须通过；性能基准仅记录趋势，回归超过 15% 时告警（基准尚未进 CI）；
 - **本地等价命令**（Windows）：`cmake --preset win-ucrt64-debug && cmake --build --preset win-ucrt64-debug && ctest --preset win-ucrt64-debug --output-on-failure`；
 - 文档检查也可单独跑：`python tests/docs/check_docs.py`（缺少 PyYAML 时只跳过 YAML 部分）。
-- **Linux 的边车桥接默认不启用**：桥接层需要 protobuf/gRPC 的 CMake config，而 Ubuntu 只提供 pkg-config 文件；Linux 端因此覆盖内核、CLI（inproc）、全部契约与文档测试，边车路径由 Windows 端覆盖（要启用需用 vcpkg/conan 的 gRPC 构建）。
+- **Linux 相关执行暂停**（2026-12-29）：不运行 Linux job，也不做 Linux 构建/打包验证；恢复时机由用户或跨平台阶段决定。
 
 已验证 / 未验证（如实说明）：
 
-- ✅ 工作流 YAML 可解析（3 个 job、步骤数正确）；`check_docs.py` 本地通过；本地四端 ctest 全绿；
-- ⚠️ **GitHub Actions 的实际运行未验证**（本地无 runner）。首次推送后需要看首轮 CI 结果再收紧。
+- ✅ 工作流 YAML 可解析（2 个 job）；本地 `check_docs.py` 通过；本地 Debug ctest 106/106；
+- ⚠️ **GitHub Actions 的实际运行未验证**（本地无 runner）；修改后的工作流尚未在 GitHub 上跑过。
+
 ---
 
 ## 11. 常见问题（排错手册）

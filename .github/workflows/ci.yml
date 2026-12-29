@@ -50,21 +50,24 @@ jobs:
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_MAKE_PROGRAM=ninja \
-            -DPython3_EXECUTABLE="$(cygpath -w "$(which python)")" \
+            -DPython3_EXECUTABLE="$(cygpath -w "$(which python)")"
       - name: build
         run: cmake --build --preset win-ucrt64-debug
 
       - name: test
         run: ctest --preset win-ucrt64-debug --output-on-failure
 
+  # Linux CI is paused (2026-12-29). The docs check stays, on Windows, so no
+  # GitHub-hosted Ubuntu runner is used.
   docs:
     name: docs and data files
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: install python
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3 python3-yaml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: install pyyaml
+        run: python -m pip install pyyaml
       - name: check json, yaml and markdown links
-        run: python3 tests/docs/check_docs.py
+        run: python tests/docs/check_docs.py
