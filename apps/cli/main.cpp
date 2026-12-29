@@ -24,6 +24,7 @@
 #include <fstream>
 
 #include "command_line.hpp"
+#include "plugin_package.hpp"
 
 #if defined(SRSP_HAVE_RECORD)
 #include <srsp/record/mcap.hpp>
@@ -42,6 +43,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <string>
@@ -76,6 +78,8 @@ void print_usage() {
       "usage:\n"
       "  srsp-cli version\n"
       "  srsp-cli component validate <manifest.json>\n"
+      "  srsp-cli plugin install <pkg> [--allow-unsigned] [--public-key <file>]\n"
+      "  srsp-cli plugin list|rollback|enable <id> <version> [--install-root <dir>]\n"
       "  srsp-cli world [--steps N] [--dt S] [--record <mcap>]\n"
       "  srsp-cli soak --plugin <path> [--minutes N] [--sleep-ms N] [--workload ping|step|record] "
       "[--integrator rk4|semi] "
@@ -276,17 +280,45 @@ int run_sidecar_demo(const std::vector<std::string>& args) {
     if (client.connect(&err) != SRSP_OK) {
       std::fprintf(stderr, "error: sidecar handshake failed: %s\n",
                    err.message != nullptr ? err.message : "unknown");
+    } else if (heartbeat_ms > 0 && !client.ping(0)) {
+      std::fputs("error: sidecar heartbeat failed\n", stderr);
+      client.shutdown();
     } else {
       std::string payload;
+      std::atomic<bool> heartbeat_failed{false};
+      std::atomic<bool> finished{false};
+      std::thread monitor;
+      if (heartbeat_ms > 0) {
+        monitor = std::thread([&]() {
+          while (!finished.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(heartbeat_ms));
+            if (finished.load()) {
+              break;
+            }
+            if (!client.ping(0)) {
+              heartbeat_failed.store(true);
+              break;
+            }
+          }
+        });
+      }
       const srsp_status status = client.invoke(method, std::string{}, &payload, &err);
+      finished.store(true);
+      if (monitor.joinable()) {
+        monitor.join();
+      }
       client.shutdown();
-      if (status == SRSP_OK) {
+      if (status == SRSP_OK && !heartbeat_failed.load()) {
         std::printf("%s\n", payload.c_str());
         result = 0;
         break;
       }
-      std::fprintf(stderr, "error: sidecar call '%s' failed: %s\n", method.c_str(),
-                   err.message != nullptr ? err.message : "unknown");
+      if (heartbeat_failed.load()) {
+        std::fputs("error: sidecar heartbeat failed during the call\n", stderr);
+      } else {
+        std::fprintf(stderr, "error: sidecar call '%s' failed: %s\n", method.c_str(),
+                     err.message != nullptr ? err.message : "unknown");
+      }
     }
 
     if (!restart_enabled || attempt + 1 >= max_attempts) {
@@ -863,6 +895,141 @@ int run_world(const std::vector<std::string>& args) {
   return 0;
 }
 
+int run_plugin_command(const std::vector<std::string>& args) {
+  if (args.size() < 3) {
+    std::fputs(
+        "error: usage: srsp-cli plugin list|rollback|enable <id> <version> [--install-root "
+        "<dir>]\n",
+        stderr);
+    return kExitFailure;
+  }
+  const std::string sub = args[2];
+  std::string install_root = option_value(args, "--install-root");
+  if (install_root.empty()) {
+    const char* local = std::getenv("LOCALAPPDATA");
+    install_root = std::string(local != nullptr ? local : ".") + "/SRSP/plugins";
+  }
+  const std::filesystem::path root(install_root);
+  const std::filesystem::path installed_path = root / "installed.json";
+  if (sub == "list") {
+    const std::string text = read_text_file(installed_path.string());
+    if (text.empty()) {
+      std::fputs("no plugins installed\n", stderr);
+      return 0;
+    }
+    const nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
+    if (document.is_discarded() || !document.is_object()) {
+      std::fputs("error: installed.json is invalid\n", stderr);
+      return kExitFailure;
+    }
+    for (auto it = document.begin(); it != document.end(); ++it) {
+      std::string active;
+      std::string previous;
+      if (it.value().is_string()) {
+        active = it.value().get<std::string>();
+      } else if (it.value().is_object()) {
+        active = it.value().value("active", "");
+        previous = it.value().value("previous", "");
+      }
+      std::printf("plugin %s active=%s previous=%s\n", it.key().c_str(), active.c_str(),
+                  previous.empty() ? "-" : previous.c_str());
+    }
+    return 0;
+  }
+  if (sub == "install") {
+    if (args.size() < 4) {
+      std::fputs(
+          "error: usage: srsp-cli plugin install <package.srpkg> [--allow-unsigned] "
+          "[--public-key <minisign.pub>] [--install-root <dir>]\n",
+          stderr);
+      return kExitFailure;
+    }
+    const std::string package = args[3];
+    const bool allow_unsigned =
+        std::find(args.begin(), args.end(), "--allow-unsigned") != args.end();
+    const std::string public_key = option_value(args, "--public-key");
+    srsp::cli::InstalledPlugin installed;
+    std::string install_error;
+    if (!srsp::cli::install_plugin_package(package, install_root, allow_unsigned, public_key,
+                                           &installed, &install_error)) {
+      std::fprintf(stderr, "error: plugin install failed: %s\n", install_error.c_str());
+      return kExitFailure;
+    }
+    std::printf("installed: %s %s -> %s\n", installed.id.c_str(), installed.version.c_str(),
+                installed.directory.c_str());
+    return 0;
+  }
+  if (sub == "enable") {
+    if (args.size() < 5) {
+      std::fputs("error: usage: srsp-cli plugin enable <id> <version> [--install-root <dir>]\n",
+                 stderr);
+      return kExitFailure;
+    }
+    const std::string id = args[3];
+    const std::string version = args[4];
+    if (!std::filesystem::exists(root / id / version)) {
+      std::fprintf(stderr, "error: version directory is missing: %s %s\n", id.c_str(),
+                   version.c_str());
+      return kExitFailure;
+    }
+    const std::string text = read_text_file(installed_path.string());
+    nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
+    if (document.is_discarded() || !document.is_object()) {
+      std::fputs("error: installed.json is invalid\n", stderr);
+      return kExitFailure;
+    }
+    std::string active;
+    if (document.contains(id)) {
+      const auto& entry = document[id];
+      if (entry.is_string()) {
+        active = entry.get<std::string>();
+      } else if (entry.is_object()) {
+        active = entry.value("active", "");
+      }
+    }
+    document[id] = nlohmann::json{{"active", version}, {"previous", active}};
+    std::ofstream out(installed_path, std::ios::binary | std::ios::trunc);
+    out << document.dump(2);
+    std::printf("enabled: %s %s\n", id.c_str(), version.c_str());
+    return 0;
+  }
+  if (sub == "rollback") {
+    if (args.size() < 4) {
+      std::fputs("error: usage: srsp-cli plugin rollback <id> [--install-root <dir>]\n", stderr);
+      return kExitFailure;
+    }
+    const std::string id = args[3];
+    const std::string text = read_text_file(installed_path.string());
+    if (text.empty()) {
+      std::fputs("error: installed.json is missing\n", stderr);
+      return kExitFailure;
+    }
+    nlohmann::json document = nlohmann::json::parse(text, nullptr, false);
+    if (document.is_discarded() || !document.is_object() || !document.contains(id)) {
+      std::fprintf(stderr, "error: plugin '%s' is not installed\n", id.c_str());
+      return kExitFailure;
+    }
+    const auto& entry = document[id];
+    if (!entry.is_object() || entry.value("previous", "").empty()) {
+      std::fprintf(stderr, "error: plugin '%s' has no previous version\n", id.c_str());
+      return kExitFailure;
+    }
+    const std::string active = entry.value("active", "");
+    const std::string previous = entry.value("previous", "");
+    if (!std::filesystem::exists(root / id / previous)) {
+      std::fprintf(stderr, "error: previous version directory is missing: %s %s\n", id.c_str(),
+                   previous.c_str());
+      return kExitFailure;
+    }
+    document[id] = nlohmann::json{{"active", previous}, {"previous", active}};
+    std::ofstream out(installed_path, std::ios::binary | std::ios::trunc);
+    out << document.dump(2);
+    std::printf("rolled back: %s %s -> %s\n", id.c_str(), active.c_str(), previous.c_str());
+    return 0;
+  }
+  std::fprintf(stderr, "error: unknown plugin subcommand '%s' (list|rollback)\n", sub.c_str());
+  return kExitFailure;
+}
 int main(int argc, char** argv) {
   std::vector<std::string> args;
   args.reserve(static_cast<size_t>(argc));
@@ -993,6 +1160,9 @@ int main(int argc, char** argv) {
   }
   if (command == "world") {
     return run_world(args);
+  }
+  if (command == "plugin") {
+    return run_plugin_command(args);
   }
   if (command == "version") {
     return run_version();

@@ -33,6 +33,7 @@ param(
     [string]$Package = '',
     [string]$InstallRoot = '',
     [switch]$AllowUnsigned,
+    [string]$PublicKey = '',
     [string]$Rollback = ''
 )
 
@@ -96,8 +97,62 @@ try {
     }
 
     $signature = Join-Path $temp 'META-INF/signature.minisig'
-    if (-not (Test-Path -LiteralPath $signature) -and -not $AllowUnsigned) {
-        throw "package is unsigned; pass -AllowUnsigned to accept it"
+    if (-not (Test-Path -LiteralPath $signature)) {
+        if (-not $AllowUnsigned) {
+            throw "package is unsigned; pass -AllowUnsigned to accept it"
+        }
+    } else {
+        if (-not $PublicKey) {
+            throw "signed package needs -PublicKey <minisign.pub>"
+        }
+        $openssl = 'C:\msys64\ucrt64\bin\openssl.exe'
+        if (-not (Test-Path -LiteralPath $openssl)) {
+            $cmd = Get-Command openssl -ErrorAction SilentlyContinue
+            if ($cmd) { $openssl = $cmd.Source } else { throw 'openssl is required to verify signatures' }
+        }
+        $pubLines = Get-Content -LiteralPath $PublicKey
+        if ($pubLines.Count -lt 2) { throw "public key file is malformed" }
+        $pubBytes = [Convert]::FromBase64String($pubLines[1].Trim())
+        if ($pubBytes.Length -ne 42 -or $pubBytes[0] -ne [byte][char]'E' -or $pubBytes[1] -ne [byte][char]'d') {
+            throw "public key is not minisign Ed25519"
+        }
+        $keyId = [byte[]]$pubBytes[2..9]
+        $pubRaw = [byte[]]$pubBytes[10..41]
+        $sigLines = Get-Content -LiteralPath $signature
+        if ($sigLines.Count -lt 4) { throw "signature.minisig is malformed" }
+        $sigBytes = [Convert]::FromBase64String($sigLines[1].Trim())
+        if ($sigBytes.Length -ne 74 -or $sigBytes[0] -ne [byte][char]'E' -or $sigBytes[1] -ne [byte][char]'d') {
+            throw "signature is not minisign Ed25519"
+        }
+        for ($i = 0; $i -lt 8; $i++) {
+            if ($sigBytes[2 + $i] -ne $keyId[$i]) { throw "signature key id does not match the public key" }
+        }
+        $prefix = [byte[]](0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
+        $der = [byte[]]::new(44)
+        [System.Array]::Copy($prefix, 0, $der, 0, 12)
+        [System.Array]::Copy($pubRaw, 0, $der, 12, 32)
+        # Keep verification scratch files outside the extracted package so the
+        # unlisted-file check does not see them.
+        $work = $temp + '-verify'
+        New-Item -ItemType Directory -Force -Path $work | Out-Null
+        [System.IO.File]::WriteAllBytes((Join-Path $work 'pub.der'), $der)
+        [byte[]]$sigRaw = $sigBytes[10..73]
+        [System.IO.File]::WriteAllBytes((Join-Path $work 'sig.bin'), $sigRaw)
+        & $openssl pkeyutl -verify -pubin -inkey (Join-Path $work 'pub.der') -keyform DER -rawin -in (Join-Path $temp 'META-INF/checksums.json') -sigfile (Join-Path $work 'sig.bin') 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "signature verification failed" }
+        $commentLine = $sigLines[2]
+        if (-not $commentLine.StartsWith('trusted comment: ')) { throw "trusted comment is malformed" }
+        $trusted = $commentLine.Substring('trusted comment: '.Length)
+        $globalSig = [Convert]::FromBase64String($sigLines[3].Trim())
+        if ($globalSig.Length -ne 64) { throw "trusted signature is malformed" }
+        $combined = [byte[]]::new(64 + [System.Text.Encoding]::UTF8.GetByteCount($trusted))
+        [System.Array]::Copy($sigRaw, 0, $combined, 0, 64)
+        [System.Text.Encoding]::UTF8.GetBytes($trusted).CopyTo($combined, 64)
+        [System.IO.File]::WriteAllBytes((Join-Path $work 'global.bin'), $combined)
+        [System.IO.File]::WriteAllBytes((Join-Path $work 'global.sig'), [byte[]]$globalSig)
+        & $openssl pkeyutl -verify -pubin -inkey (Join-Path $work 'pub.der') -keyform DER -rawin -in (Join-Path $work 'global.bin') -sigfile (Join-Path $work 'global.sig') 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "trusted comment signature verification failed" }
+        Write-Host "signature verified"
     }
 
     $checksums = Join-Path $temp 'META-INF/checksums.json'
@@ -112,7 +167,7 @@ try {
     $actual = @{}
     Get-ChildItem -LiteralPath $temp -Recurse -File | ForEach-Object {
         $relative = $_.FullName.Substring($temp.Length).TrimStart('\', '/') -replace '\\', '/'
-        if ($relative -eq 'META-INF/checksums.json') { return }
+        if ($relative -eq 'META-INF/checksums.json' -or $relative -eq 'META-INF/signature.minisig') { return }
         $actual[$relative] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     foreach ($name in $expected.Keys) {
@@ -171,7 +226,9 @@ try {
     Write-Host ("PASS: plugin package {0} {1} ({2} files)" -f $id, $version, $expected.Count)
 }
 finally {
-    if (Test-Path -LiteralPath $temp) {
-        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($path in @($temp, ($temp + '-verify'))) {
+        if (Test-Path -LiteralPath $path) {
+            Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }

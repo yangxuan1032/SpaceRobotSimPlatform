@@ -70,6 +70,18 @@ if(SRSP_PY_SIDECAR_READY)
     TIMEOUT 180
     ENVIRONMENT "SRSP_SIDECAR_FAULT=first-invoke"
     PASS_REGULAR_EXPRESSION "restarting the sidecar")
+
+  # A failing heartbeat must be reported and must not succeed.
+  add_test(NAME integration.cli_demo_sidecar_heartbeat_failure
+    COMMAND srsp_cli demo --transport sidecar
+            --sidecar-exe "${Python3_EXECUTABLE}"
+            --sidecar-script "${CMAKE_SOURCE_DIR}/tools/sidecar/srsp_sidecar.py"
+            --plugin $<TARGET_FILE:srsp_hello_plugin>
+            --heartbeat-ms 100 --retries 1)
+  set_tests_properties(integration.cli_demo_sidecar_heartbeat_failure PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT "SRSP_SIDECAR_FAULT=ping-fail"
+    PASS_REGULAR_EXPRESSION "error: sidecar heartbeat failed")
 endif()
 # Component manifest validation (W1): the example manifest must pass, and a
 # deliberately broken one must fail with every problem reported.
@@ -232,4 +244,27 @@ if(TARGET srsp_sidecar)
   set_tests_properties(integration.cli_demo_sidecar_heartbeat PROPERTIES
     TIMEOUT 60
     PASS_REGULAR_EXPRESSION "\"ok\":true")
+endif()
+# .srpkg CLI list/rollback with a fresh fixture each run (idempotent).
+if(WIN32)
+  add_test(NAME integration.cli_plugin_flow
+    COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+            -File ${CMAKE_SOURCE_DIR}/tools/packaging/Test-CliPluginFlow.ps1
+            -Cli $<TARGET_FILE:srsp_cli>
+            -OutDir ${CMAKE_CURRENT_BINARY_DIR}/plugin-root)
+  set_tests_properties(integration.cli_plugin_flow PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "PASS: cli plugin list, rollback and enable")
+endif()
+# C++ .srpkg install: unsigned needs --allow-unsigned, signed needs --public-key.
+if(WIN32 AND SRSP_CLI_PLUGIN_PACKAGE)
+  add_test(NAME integration.cli_plugin_install
+    COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+            -File ${CMAKE_SOURCE_DIR}/tools/packaging/Test-CliPluginInstall.ps1
+            -Cli $<TARGET_FILE:srsp_cli>
+            -PluginDir ${CMAKE_BINARY_DIR}/plugins/org.srsp.examples.hello
+            -OutDir ${CMAKE_BINARY_DIR}/cli-plugin-install)
+  set_tests_properties(integration.cli_plugin_install PROPERTIES
+    TIMEOUT 180
+    PASS_REGULAR_EXPRESSION "PASS: cli plugin install verifies and switches versions")
 endif()

@@ -216,7 +216,7 @@ srsp-cli plugin rollback org.srsp.env.spice
 - 打包：`tools/packaging/New-PluginPackage.ps1 -PluginDir <plugins/id> -OutDir dist` → `<id>-<version>.srpkg`，内含 `META-INF/checksums.json`（每文件 SHA-256）；
 - 校验/安装：`tools/packaging/Test-PluginPackage.ps1 -Package <file> [-AllowUnsigned] [-InstallRoot <dir>]` → 校验清单与哈希，可选安装到 `<root>/<id>/<version>/` 并更新 `installed.json`；
 - 测试：`integration.plugin_package_{build,verify,unsigned_rejected}`；
-- **已实现**：安装保留 active/previous 两版本并在 `installed.json` 记录；脚本 `-Rollback <id>` 交换版本；`integration.plugin_package_rollback` 覆盖。\n- **未实现**：minisign 签名（未签名包必须 `-AllowUnsigned`）、`srsp-cli plugin install/list/enable/rollback` 子命令。
+- **已实现**：安装保留 active/previous 两版本并在 `installed.json` 记录；脚本 `-Rollback <id>` 交换版本；`integration.plugin_package_rollback` 覆盖。\n- **已实现**：minisign 兼容签名/验签（`Sign-PluginPackage.ps1` + `Test-PluginPackage.ps1 -PublicKey`，依赖 OpenSSL Ed25519；签名覆盖 checksums.json 与 trusted comment）；`srsp-cli plugin list|rollback`（`--install-root`）。\n- **已实现**：`srsp-cli plugin install <pkg>`（C++ zip/zlib 解压、SHA-256 校验、Ed25519/minisign 验签，`--allow-unsigned`/`--public-key`/`--install-root`）；require zlib + OpenSSL，缺失时命令报 unsupported。\n- **未实现**：签名密钥分发/吊销（B8）。
 ### 5.3 签名与信任
 
 - 使用 **minisign**（Ed25519）对 `checksums.json` 签名；

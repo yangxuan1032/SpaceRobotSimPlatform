@@ -89,6 +89,8 @@ class Runtime(plugin_pb2_grpc.PluginRuntimeServicer):
         return plugin_pb2.InvokeResponse(payload=payload)
 
     def Ping(self, request, context):  # noqa: N802
+        if self._fault == "ping-fail":
+            return plugin_pb2.PingReply(ok=False, t_tai=0.0, step_index=request.step_index)
         return plugin_pb2.PingReply(ok=True, t_tai=0.0, step_index=request.step_index)
 
     def Checkpoint(self, request, context):  # noqa: N802

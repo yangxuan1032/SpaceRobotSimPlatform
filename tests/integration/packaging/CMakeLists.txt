@@ -62,3 +62,11 @@ add_test(NAME integration.plugin_package_rollback
 set_tests_properties(integration.plugin_package_rollback PROPERTIES
   TIMEOUT 120
   PASS_REGULAR_EXPRESSION "PASS: plugin rollback keeps two versions")
+add_test(NAME integration.plugin_signature
+  COMMAND ${SRSP_POWERSHELL} -NoProfile -ExecutionPolicy Bypass
+          -File ${CMAKE_SOURCE_DIR}/tools/packaging/Test-PluginSignature.ps1
+          -PluginDir ${CMAKE_BINARY_DIR}/plugins/org.srsp.examples.hello
+          -OutDir ${CMAKE_BINARY_DIR}/plugin-signature)
+set_tests_properties(integration.plugin_signature PROPERTIES
+  TIMEOUT 180
+  PASS_REGULAR_EXPRESSION "PASS: plugin signature verified")

@@ -1,4 +1,14 @@
-add_executable(srsp_cli main.cpp)
+add_executable(srsp_cli main.cpp plugin_package.cpp)
+
+# .srpkg install (zip inflate + SHA-256 + Ed25519) is optional when zlib and
+# OpenSSL are present; without them the install command reports unsupported.
+find_package(ZLIB QUIET)
+find_package(OpenSSL QUIET)
+if(ZLIB_FOUND AND OpenSSL_FOUND)
+  target_link_libraries(srsp_cli PRIVATE ZLIB::ZLIB OpenSSL::Crypto)
+  target_compile_definitions(srsp_cli PRIVATE SRSP_HAVE_PLUGIN_PACKAGE=1)
+  set(SRSP_CLI_PLUGIN_PACKAGE ON CACHE INTERNAL "srsp-cli built with .srpkg install")
+endif()
 target_link_libraries(srsp_cli PRIVATE srsp_core srsp_kernel)
 
 # The soak command can drive the real solver; keep it optional so toolchains
