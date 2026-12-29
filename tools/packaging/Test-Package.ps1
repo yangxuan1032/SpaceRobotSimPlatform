@@ -65,27 +65,53 @@ Check 'runtime files' {
 # Child processes see only System32; the package must supply everything else.
 $cleanPath = "$env:SystemRoot\System32;$env:SystemRoot"
 
-Check 'cli starts without the build PATH' {
-    $output = & cmd /c "set PATH=$cleanPath&& `"$stage\srsp-cli.exe`" version" 2>&1
-    Write-Host ("  {0}" -f ($output -join ' '))
-    return $LASTEXITCODE -eq 0 -and ($output -join ' ') -match 'srsp'
-}
+  function Invoke-Clean([string]$exe, [string[]]$arguments) {
+      $savedPath = $env:PATH
+      $savedError = $ErrorActionPreference
+      try {
+          $env:PATH = $cleanPath
+          $ErrorActionPreference = 'Continue'
+          $global:LASTEXITCODE = 0
+          $output = & $exe @arguments 2>&1
+          $code = $LASTEXITCODE
+      }
+      finally {
+          $env:PATH = $savedPath
+          $ErrorActionPreference = $savedError
+      }
+      return @{ Output = ($output -join ' '); Code = $code }
+  }
 
-Check 'cli steps an assembly without the build PATH' {
-    $model = Join-Path $stage 'examples/models/arm6.srm.json'
-    $output = & cmd /c "set PATH=$cleanPath&& `"$stage\srsp-cli.exe`" world --model `"$model`" --steps 3 --law pid --target 0.2" 2>&1
-    Write-Host ("  {0}" -f ($output -join ' '))
-    return $LASTEXITCODE -eq 0 -and ($output -join ' ') -match 'world steps=3'
-}
+  $cli = Join-Path $stage 'srsp-cli.exe'
+  Check 'cli starts without the build PATH' {
+      $result = Invoke-Clean $cli @('version')
+      Write-Host ("  {0}" -f $result.Output)
+      return ($result.Code -eq 0) -and ($result.Output -match 'srsp')
+  }
 
-Check 'studio renders a snapshot without the build PATH' {
-    $png = Join-Path $out 'package-snapshot.png'
-    if (Test-Path -LiteralPath $png) { Remove-Item -LiteralPath $png -Force }
-    $output = & cmd /c "set PATH=$cleanPath&& set QT_QPA_PLATFORM=offscreen&& `"$stage\srsp-studio.exe`" --snapshot `"$png`" --renderer qt" 2>&1
-    Write-Host ("  {0}" -f ($output -join ' '))
-    return $LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $png) -and ((Get-Item $png).Length -gt 0)
-}
+  Check 'cli steps an assembly without the build PATH' {
+      $model = Join-Path $stage 'examples/models/arm6.srm.json'
+      $result = Invoke-Clean $cli @('world', '--model', $model, '--steps', '3', '--law', 'pid', '--target', '0.2')
+      Write-Host ("  {0}" -f $result.Output)
+      return ($result.Code -eq 0) -and ($result.Output -match 'world steps=3')
+  }
 
+  Check 'studio renders a snapshot without the build PATH' {
+      $png = Join-Path $out 'package-snapshot.png'
+      if (Test-Path -LiteralPath $png) { Remove-Item -LiteralPath $png -Force }
+      $studio = Join-Path $stage 'srsp-studio.exe'
+      $savedQpa = $env:QT_QPA_PLATFORM
+      try {
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $result = Invoke-Clean $studio @('--snapshot', $png, '--renderer', 'qt')
+      }
+      finally {
+          if ($null -eq $savedQpa) { Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue }
+          else { $env:QT_QPA_PLATFORM = $savedQpa }
+      }
+      Write-Host ("  {0}" -f $result.Output)
+      return ($result.Code -eq 0) -and (Test-Path -LiteralPath $png) -and ((Get-Item $png).Length -gt 0)
+  }
 Write-Host ''
 if ($failures.Count -gt 0) {
     Write-Host ("runtime checks FAILED: {0}" -f ($failures -join ', ')) -ForegroundColor Red
