@@ -437,8 +437,8 @@ gpt 设计包把“分布式集群”列为 v1 非目标；本项目的 M4 计�
 
 | 编号 | 事项 | 为什么后置 | 预留接口 | 触发条件 | 预估 |
 |---|---|---|---|---|---|
-| B1 | T2 边车隔离 + supervisor | **部分完成 2026-11-05**：`PluginHost::load(path, TrustLevel)` 在唯一进程内入口强制 `allows_in_process()`（隔离/开发级返回 `UNSUPPORTED`，已有测试）；CLI 已有一次性重启。**2026-12-14 补**：CLI `--trust isolated|development` 在 inproc 被拒（exit 3），在 sidecar 正常调用；重启改为 3 次指数退避（`--retries` 可调）；`--heartbeat-ms` 调用 `SidecarHost::ping` 检查（2026-12-21）；剩余：持续心跳循环/自动重启 | `TransportKind` + 信任级别 | 有第三方插件 | 1 轮 |
-| B2 | 插件侧订阅 ABI（`host->subscribe`） | 当前事件走内核调度足够 | host 表追加字段 + `struct_size` | 插件需自行监听事件 | 1 轮 |
+| B1 | T2 边车隔离 + supervisor | **部分完成 2026-11-05**：`PluginHost::load(path, TrustLevel)` 在唯一进程内入口强制 `allows_in_process()`（隔离/开发级返回 `UNSUPPORTED`，已有测试）；CLI 已有一次性重启。**2026-12-14 补**：CLI `--trust isolated|development` 在 inproc 被拒（exit 3），在 sidecar 正常调用；重启改为 3 次指数退避（`--retries` 可调）；`--heartbeat-ms` 在调用前 ping，并在 invoke 期间后台线程周期 ping（失败即报错/进入退避重启，2026-12-27）；`SRSP_SIDECAR_FAULT=ping-fail` 用例验证失败路径；剩余：常驻 supervisor 进程 | `TransportKind` + 信任级别 | 有第三方插件 | 1 轮 |
+| B2 | 插件侧订阅 ABI（`host->subscribe`） | **已完成 2026-12-25**：`subscribe`/`unsubscribe` 已由 `ctx_subscribe`/`ctx_unsubscribe` 接线，`unit.subscription` 覆盖发布/订阅/退订 | ✅ | 插件需自行监听事件 | 无 |
 | B3 | 能力 pin/lockfile 强制校验 | **已完成 2026-12-01**：`srsp-cli demo|soak --lock <file>` 校验 id/版本（5 条集成用例）；`srsp_load_plugin_pinned` C ABI 入口同样校验（2026-12-21，`unit.multi_plugin`） | `run_metadata` + `check_selection()` | 多机部署 | 1 轮 |
 | B4 | 故障策略 `FaultPolicy{stop,disable,retry}` | **已完成 2026-11-05**：决策表 + `PluginHost` 接线（失败计数、`kDisable` 后拒绝后续调用），有插件级测试 | ✅ | 多插件编排 | 无 |
 | B5 | glTF 网格加载 | **已完成 2026-11-05**：GLB 解析 + Qt/RHI 两后端三角面片绘制（含缓存与失败回退） | `MeshSource::kGltf` + `load_glb()` | 场景需要外部模型 | ✅ |
@@ -448,7 +448,7 @@ gpt 设计包把“分布式集群”列为 v1 非目标；本项目的 M4 计�
 | B9 | Linux CI + MSVC 验证 | **2026-11-05 决定推迟**：当前聚焦 Windows 平台开发与验证，跨平台留到软件完成后 | CMake 预设已就位（`linux-gcc-*` / `win-msvc-*` 未被作业使用） | 软件功能完成、准备跨平台承诺时 | 2 轮 |
 | B10 | 导入器 fuzz、MCAP 截断、边车崩溃注入 | **已完成 2026-11-05**：导入器畸形输入、MCAP 截断、边车崩溃路径（并修复 P1/P2 两个缺陷） | 无（纯测试） | ✅ | 无 |
 | B11 | ~~RHI 2D 叠加~~ | **已完成 2026-11-05**：采用混合渲染（RHI 3D + QPainter 文字叠加） | — | — | — |
-| B12 | 纯 RHI 文字（字形图集 + 管线内渲染） | **第一步完成 2026-11-05**：5×7 位图字形图集（ASCII 32–90，`build_text_atlas()`）、`build_text_quads()` 屏幕四边形生成与测试；RHI 上传与管线绑定未做；着色器已随 `qsb` 预编译（`text.vert.qsb`/`text.frag.qsb`） | 图集接口已就位 | 需要「录制画面即最终画面」或去掉 QPainter 依赖时 | 1 轮（上传+着色） |
+| B12 | 纯 RHI 文字（字形图集 + 管线内渲染） | **已完成 2026-12-25**：字形图集、纹理上传、文字管线与绘制均已实现；`unit.render_rhi_text` 验证 D3D11 捕获区域出现文字亮像素（Null 后端跳过） | ✅ | 需要「录制画面即最终画面」或去掉 QPainter 依赖时 | 无 |
 | B13 | Web 网关（会话 + REST/WS） | 属可选部署形态，先完成桌面主线 | `docs/13` 端点草案、World/快照/命令 | 需要多人远程使用或免安装演示 | 2 轮 |
 | B14 | 浏览器前端（three.js/WebGPU 视口） | 依赖 B13；双渲染一致性是主要成本 | `docs/13` WS 快照布局 | B13 完成且需要 Web 视口 | 3 轮 |
 | B15 | 参数设计器（schema 表单 + diff） | 依赖 B13 的校验接口 | `component.json` / SRM schema | 非开发人员需要配置参数 | 2 轮 |

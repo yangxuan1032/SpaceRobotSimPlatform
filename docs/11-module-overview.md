@@ -126,7 +126,7 @@ core ← bridge ← apps
 
 `core` 不得依赖任何上层；`render`/`record` 互不依赖；插件的 C ABI 只经由 `core_api.h`。
 
-## 5. 测试覆盖（当前 102 项）
+## 5. 测试覆盖（当前 106 项）
 
 | 模块 | 代表测试 |
 |---|---|
@@ -170,7 +170,7 @@ core ← bridge ← apps
 | World 重置与重放 | `unit.world`（reset 后可从 0 重放） |
 | 包布局与哈希自检 | `integration.package_layout` |
 | 包运行（PATH 裁剪近似） | `integration.package_runtime` |
-| `.srpkg` 插件包 | `integration.plugin_package_*` |
+| `.srpkg` 插件包 | `integration.plugin_package_*`、`integration.plugin_signature` |
 | 插件锁定（B3） | `integration.cli_demo_pin*`、`integration.cli_soak_pin*`、`unit.multi_plugin`（C ABI pinned） |
 | 信任路由（B1） | `integration.cli_demo_trust*`（T2/T3 只走边车） |
 | 装配体 + 控制律命令行闭环 | `integration.cli_world_assembly*` |
@@ -211,3 +211,4 @@ core ← bridge ← apps
 
 组件规范见 [12 组件标准](12-component-standard.md)。
 | Kepler 星历 | `unit.environment`、`unit.world`（时间推进/reset） |
+| WorldPose 类型/视图（W4-P1） | unit.world、unit.assembly_dynamics（round-trip/默认值） |

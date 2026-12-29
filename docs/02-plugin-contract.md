@@ -605,6 +605,8 @@ if __name__ == "__main__":
 | R12 | 确定性模式 D0/D1/D2 | manifest 与测试显式声明 | 1.1 |
 
 **未实现能力的统一行为**：调用未实现的预留能力必须返回 `SRSP_E_UNSUPPORTED`，禁止静默成功（与 docs/07 竞品扩展点规则一致）。
+
+> **WorldPose（2026-12-29 预留）**：核心内部坐标域（每实体惯性平移状态）不进入 snapshot v2、C ABI 插件结构体或 srsp_host_v1，直至单独的 ABI 评审；第一阶段仅加 C++ 内部类型与转换（不改 WorldEntity 布局/快照字节）。
 ---
 
 ## 15. ABI 兼容矩阵与错误码约定
@@ -655,7 +657,7 @@ if __name__ == "__main__":
 
 | 扩展点 | 预留方式 | 兼容规则 |
 |---|---|---|
-| 插件侧订阅（`host->subscribe`） | **字段已追加 2026-11-05（B2）**：`subscribe`/`unsubscribe` 位于 `time_tai_ns` 之后（偏移 80/88，结构体 96 字节），当前为**桩**：返回 `SRSP_E_UNSUPPORTED` | `struct_size` 版本化；旧插件不读新字段；插件须判空并检查返回码 |
+| 插件侧订阅（`host->subscribe`） | **字段已追加 2026-11-05（B2）**：`subscribe`/`unsubscribe` 位于 `time_tai_ns` 之后（偏移 80/88，结构体 96 字节），已由 `ctx_subscribe`/`ctx_unsubscribe` 接线（2026-12-25 核实，`unit.subscription` 覆盖） | `struct_size` 版本化；旧插件不读新字段；插件须判空并检查返回码 |
 | 检查点载荷 | 约定为 Arrow 状态快照的 IPC bytes | 与 `dynamics.get_state/set_state` 互逆 |
 | 能力 pin / 锁强制 | `run_metadata` 的 `plugin_lock_hash` + `check_selection()` | 不匹配不得静默回放 |
 | 故障策略 | 枚举 `FaultPolicy{stop,disable,retry}`（未实现） | 未实现值返回 `SRSP_E_UNSUPPORTED` |

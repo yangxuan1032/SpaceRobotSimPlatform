@@ -3,7 +3,7 @@
 面向在轨服务、目标捕获、舱外装配与遥操作训练的空间机器人可视化仿真软件。
 采用 **平台 + 插件** 架构：机器人模型、动力学、空间环境、传感器、渲染与控制器以**版本化契约**协作，可独立分发与替换。
 
-> **当前状态（2026-12-14）**：架构基线 v0.1；`ctest` **102/102**，Debug 与 Release 均通过。
+> **当前状态（2026-12-14）**：架构基线 v0.1；`ctest` **106/106**，Debug 与 Release 均通过。
 > 组件化 Stage I/II 已收口：组件清单与装配、多实体 World（原子快照）、动力学统一（树实体委托）、控制律与分配、天体实例、多插件装载与故障隔离、回放力参数、Studio 经 World 推进、Release 性能门（semi 243 µs / world 8.2 µs）。
 > 规划与追溯见 [12 组件标准](docs/12-component-standard.md)、[01 §11](docs/01-architecture.md) 与 [03 实施计划](../../deepseek/Architecture-Redesign/03-implementation-plan.md)（模型本地）。
 
@@ -206,8 +206,8 @@ ctest --preset linux-gcc-debug
 
 | 项 | 状态 |
 |---|---|
-| GCC（MSYS2 UCRT64，Debug） | ✅ 构建 + `ctest` **102/102** |
-| GCC（MSYS2 UCRT64，Release） | ✅ 构建 + `ctest` **102/102**；`release_gate` 含性能门 PASSED |
+| GCC（MSYS2 UCRT64，Debug） | ✅ 构建 + `ctest` **106/106** |
+| GCC（MSYS2 UCRT64，Release） | ✅ 构建 + `ctest` **106/106**；`release_gate` 含性能门 PASSED |
 | 可视化后端 | ✅ Qt（软件）与 RHI（D3D11）均实测出图；无 GPU 时 RHI 快照 SKIP |
 | 性能（Release） | ✅ `bench_dynamics semi` 243 µs（≤300）、`bench_world` 8.2 µs（≤1000） |
 | 打包 | ✅ Release 包 44.97 MB / 154 项（依赖闭包），哈希自检与 PATH 裁剪运行检查通过；安装器模板未验证 |
@@ -230,12 +230,14 @@ ctest --preset linux-gcc-debug
 
 ## 10. 下一步
 
-Stage I（W6.5–W6.8）与 Stage II 主体已完成，剩余工作：
+当前基线（2026-12-29）：`044fadb`，ctest 106/106，release_gate PASSED；W9 已关闭，LQR 保留并关闭（D-6）。
 
-1. **D1 收尾**：安装器 `srsp.iss` 未验证、干净机器未验证；
-2. **Web 显示端（扩展，门控）**：`apps/gateway` 会话与数据接口、`web/` 浏览器视口、参数表单与插件管理（见 [13](docs/13-web-gateway.md)、`docs/07` B13–B16）；
-3. **跨平台**：Clang / MSVC / Linux 验证与门禁；
-4. **触发型后置**：B1 边车心跳、B6 ABA、B7 Data Bus、B8 签名（按 `docs/07 §18` 触发条件）。
+1. **W4 收尾**：WorldPose 坐标域按 P1 类型/视图 → P2 opt-in 双跑等价（kPoint+kTree、四元数范数）→ P3 切默认推进；SPICE 未接（触发后再做）。
+2. **健康事件入录制**：E1a 小切片（`World::on_event` 提交时派发 + `sim.health` MCAP channel）。
+3. **D1 收尾**：真实干净 VM（当前仅近似验证）、管理员 UAC 变体；签名/SBOM 待 B8。
+4. **B1 余项**：常驻 supervisor（重试/退避/心跳已有）；B6 ABA、B7 Data Bus、B8 签名按 `docs/07 §18` 触发条件。
+5. **跨平台暂停**：Linux 相关执行暂停（2026-12-29 起；GitHub Linux CI 已取消，CI 仅 Windows runner）；Linux/MSVC 验证待恢复时再排期。
+6. **Web 显示端（扩展，网关门控）**：`apps/gateway` 会话与数据接口、`web/` 浏览器视口、参数表单与插件管理（见 [13](docs/13-web-gateway.md)、`docs/07` B13–B16）。**触发条件（未达成前不启动 W10–W15）：≥2 个并发外部用户，或每周 ≥3 次远程运行，或用户明确要求演示。**
 
 ---
 
