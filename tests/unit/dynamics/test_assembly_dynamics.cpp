@@ -230,3 +230,21 @@ TEST_CASE("a pid saturates at its limit", "[control]") {
   const double rest = pid.update(0.0, 0.0, 0.0, 0.001);
   CHECK(rest == 0.0);
 }
+TEST_CASE("ArticulationState defaults describe an identity local base", "[control]") {
+  const srsp::dynamics::ArticulationState state;
+  CHECK(state.base_offset_m[0] == 0.0);
+  CHECK(state.base_offset_m[1] == 0.0);
+  CHECK(state.base_offset_m[2] == 0.0);
+  CHECK(state.base_velocity_m_s[0] == 0.0);
+  CHECK(state.base_velocity_m_s[1] == 0.0);
+  CHECK(state.base_velocity_m_s[2] == 0.0);
+  CHECK(state.base_omega_rad_s[0] == 0.0);
+  CHECK(state.base_omega_rad_s[1] == 0.0);
+  CHECK(state.base_omega_rad_s[2] == 0.0);
+  CHECK(state.base_attitude[0] == 0.0);
+  CHECK(state.base_attitude[1] == 0.0);
+  CHECK(state.base_attitude[2] == 0.0);
+  CHECK(state.base_attitude[3] == 1.0);
+  CHECK(state.joint_positions.empty());
+  CHECK(state.joint_velocities.empty());
+}

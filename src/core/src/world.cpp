@@ -561,4 +561,18 @@ bool World::step(double dt, std::string* error) {
   return true;
 }
 
+WorldPose to_world_pose(const WorldEntity& entity) noexcept {
+  WorldPose pose;
+  pose.position_m = entity.position_m;
+  pose.velocity_m_s = entity.velocity_m_s;
+  return pose;
+}
+
+void apply_world_pose(const WorldPose& pose, WorldEntity* entity) noexcept {
+  if (entity == nullptr) {
+    return;
+  }
+  entity->position_m = pose.position_m;
+  entity->velocity_m_s = pose.velocity_m_s;
+}
 }  // namespace srsp::core

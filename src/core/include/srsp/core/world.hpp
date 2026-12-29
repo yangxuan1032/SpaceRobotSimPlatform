@@ -66,6 +66,30 @@ struct WorldEntity {
 };
 
 /**
+ * @brief Inertial translation state of one entity reference point.
+ *
+ * The World owns the authoritative pose; the validity stamp is the world time
+ * (World::time_s()). Attitude and angular velocity stay with the local
+ * articulation state / WorldEntity.
+ */
+struct WorldPose {
+  std::array<double, 3> position_m{};    ///< Inertial position, metres.
+  std::array<double, 3> velocity_m_s{};  ///< Inertial velocity, m/s.
+};
+
+/** @brief Views the inertial translation of @p entity as a WorldPose. */
+[[nodiscard]] WorldPose to_world_pose(const WorldEntity& entity) noexcept;
+
+/**
+ * @brief Copies @p pose into the translation fields of @p entity.
+ * @param pose Pose to apply.
+ * @param entity Target entity; null is ignored.
+ * @remark Only position_m and velocity_m_s are written; attitude, mass and
+ * actuator fields are left untouched.
+ */
+void apply_world_pose(const WorldPose& pose, WorldEntity* entity) noexcept;
+
+/**
  * @brief Integrates one entity for a step, replacing the built-in integrator.
  *
  * The mover receives the entity copy, the step length and the gravity sampled

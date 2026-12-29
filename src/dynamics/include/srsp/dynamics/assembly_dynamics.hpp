@@ -16,8 +16,25 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 namespace srsp::dynamics {
+
+/**
+ * @brief Local floating-base state of one assembly (W4-P1 value type).
+ *
+ * The base translation offset is relative to the owning WorldPose reference
+ * point; attitude is body->inertial [x,y,z,w]. Joint arrays hold all non-base
+ * generalized positions/velocities. No integrator consumes this type yet.
+ */
+struct ArticulationState {
+  std::array<double, 3> base_offset_m{};      ///< Base reference offset from WorldPose, metres.
+  std::array<double, 3> base_velocity_m_s{};  ///< Relative base velocity, m/s.
+  std::array<double, 4> base_attitude{0.0, 0.0, 0.0, 1.0};  ///< body -> inertial [x,y,z,w].
+  std::array<double, 3> base_omega_rad_s{};                 ///< Body angular velocity, rad/s.
+  std::vector<double> joint_positions;                      ///< Non-base generalized positions.
+  std::vector<double> joint_velocities;                     ///< Non-base generalized velocities.
+};
 
 /** @brief One compiled assembly driven by the tree solver. */
 class AssemblyDynamics {

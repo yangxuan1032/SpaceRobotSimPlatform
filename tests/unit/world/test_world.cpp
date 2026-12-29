@@ -708,3 +708,22 @@ TEST_CASE("world time advances with successful steps and resets", "[world]") {
   world.reset();
   CHECK(world.time_s() == 0.0);
 }
+TEST_CASE("WorldPose views round-trip the entity translation", "[world][pose]") {
+  WorldEntity entity;
+  entity.position_m = {1.0e7, -2.5e3, 3.25};
+  entity.velocity_m_s = {-7.5, 0.125, 1.0e-9};
+  entity.mass_kg = 42.0;
+  entity.attitude = {0.0, 0.0, 0.7071067811865476, 0.7071067811865476};
+  const srsp::core::WorldPose pose = srsp::core::to_world_pose(entity);
+  CHECK(pose.position_m == entity.position_m);
+  CHECK(pose.velocity_m_s == entity.velocity_m_s);
+  WorldEntity target;
+  target.mass_kg = 99.0;
+  const auto attitude = target.attitude;
+  srsp::core::apply_world_pose(pose, &target);
+  CHECK(target.position_m == entity.position_m);
+  CHECK(target.velocity_m_s == entity.velocity_m_s);
+  CHECK(target.mass_kg == 99.0);
+  CHECK(target.attitude == attitude);
+  srsp::core::apply_world_pose(pose, nullptr);
+}
