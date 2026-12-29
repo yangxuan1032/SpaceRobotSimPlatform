@@ -80,21 +80,22 @@ foreach ($app in $applications) {
 # comes from the same prefix. Without it the staged studio cannot start.
 $qtRuntime = 'skipped'
 if (-not $MsysBin) {
-    $MsysBin = 'C:\msys64\ucrt64\bin'
-    $hasQtTool = (Test-Path -LiteralPath (Join-Path $MsysBin 'windeployqt.exe')) -or
-                 (Test-Path -LiteralPath (Join-Path $MsysBin 'windeployqt6.exe'))
-    if (-not $hasQtTool) {
-        foreach ($probe in @('windeployqt.exe', 'windeployqt6.exe', 'gcc.exe', 'objdump.exe')) {
-            $found = Get-Command $probe -ErrorAction SilentlyContinue
-            if ($found) {
-                $candidate = Split-Path -Parent $found.Source
-                if ((Test-Path -LiteralPath (Join-Path $candidate 'windeployqt.exe')) -or
-                    (Test-Path -LiteralPath (Join-Path $candidate 'windeployqt6.exe'))) {
-                    $MsysBin = $candidate
-                    break
-                }
+    # Prefer the prefix of the tools actually on PATH (the CI setup-msys2 prefix
+    # is new); a preinstalled C:\msys64 may hold an older toolchain/Qt.
+    $MsysBin = ''
+    foreach ($probe in @('objdump.exe', 'gcc.exe', 'windeployqt.exe', 'windeployqt6.exe')) {
+        $found = Get-Command $probe -ErrorAction SilentlyContinue
+        if ($found) {
+            $candidate = Split-Path -Parent $found.Source
+            if ((Test-Path -LiteralPath (Join-Path $candidate 'windeployqt.exe')) -or
+                (Test-Path -LiteralPath (Join-Path $candidate 'windeployqt6.exe'))) {
+                $MsysBin = $candidate
+                break
             }
         }
+    }
+    if (-not $MsysBin) {
+        $MsysBin = 'C:\msys64\ucrt64\bin'
     }
 }
 $msysBin = $MsysBin
