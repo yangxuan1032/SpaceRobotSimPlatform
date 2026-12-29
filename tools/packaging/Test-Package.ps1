@@ -65,6 +65,29 @@ Check 'runtime files' {
 # Child processes see only System32; the package must supply everything else.
 $cleanPath = "$env:SystemRoot\System32;$env:SystemRoot"
 
+# Diagnostics: list imports of the staged binaries that are neither staged nor system DLLs.
+  $objdump = Get-Command objdump.exe -ErrorAction SilentlyContinue
+  if ($objdump) {
+      $stageNames = @{}
+      Get-ChildItem -LiteralPath $stage -File | ForEach-Object { $stageNames[$_.Name.ToLowerInvariant()] = $true }
+      foreach ($binary in @('srsp-cli.exe', 'srsp-studio.exe')) {
+          $imports = & $objdump.Source -p (Join-Path $stage $binary)
+          $missingImports = @()
+          foreach ($line in $imports) {
+              if ($line -match 'DLL Name:\s*(.+)$') {
+                  $name = $Matches[1].Trim()
+                  if ($stageNames.ContainsKey($name.ToLowerInvariant())) { continue }
+                  if (Test-Path -LiteralPath (Join-Path "$env:SystemRoot\System32" $name)) { continue }
+                  $missingImports += $name
+              }
+          }
+          Write-Host ("  missing imports for {0}: {1}" -f $binary, $(if ($missingImports.Count) { $missingImports -join ', ' } else { 'none' }))
+      }
+  }
+  else {
+      Write-Host '  objdump not available for import diagnostics'
+  }
+
   function Invoke-Clean([string]$exe, [string[]]$arguments) {
       $savedPath = $env:PATH
       $savedError = $ErrorActionPreference
