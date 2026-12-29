@@ -6,12 +6,17 @@ if(NOT WIN32 OR NOT SRSP_POWERSHELL)
   return()
 endif()
 
+# Use the toolchain prefix that actually built the project; do not guess from
+# PATH (CI runners may have a preinstalled C:\msys64 with an older Qt/toolchain).
+get_filename_component(SRSP_PACKAGE_MSYS_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
+
 add_test(NAME integration.package_layout
   COMMAND ${SRSP_POWERSHELL} -NoProfile -ExecutionPolicy Bypass
           -File ${CMAKE_SOURCE_DIR}/tools/packaging/Pack-Srsp.ps1
           -BuildDir ${CMAKE_BINARY_DIR}
           -OutDir ${CMAKE_BINARY_DIR}/package-test
           -Version 0.0.0-test
+          -MsysBin "${SRSP_PACKAGE_MSYS_BIN}"
           -Check)
 set_tests_properties(integration.package_layout PROPERTIES TIMEOUT 300)
 # D1 clean-machine approximation: run the staged package with PATH limited to
