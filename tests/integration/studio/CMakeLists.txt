@@ -27,7 +27,7 @@ set_tests_properties(integration.studio_ui PROPERTIES
 
 if(WIN32)
   set_tests_properties(integration.studio_ui PROPERTIES
-    ENVIRONMENT "PATH=C:/msys64/ucrt64/bin;$ENV{PATH}")
+    ENVIRONMENT "PATH=${SRSP_QT6_BIN_DIR}")
 endif()
 # Same panels, but the viewport is rendered through the RHI (D3D11) backend.
 if(TARGET srsp_render_rhi)

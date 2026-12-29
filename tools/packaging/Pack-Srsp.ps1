@@ -156,6 +156,12 @@ if (Test-Path -LiteralPath $objdump) {
     Write-Host 'warning: objdump not found; dependency closure skipped' -ForegroundColor Yellow
 }
 $modelCount = Copy-Tree (Join-Path $root 'examples/models') (Join-Path $stage 'examples/models')
+# Explicit project DLL: the import walk normally copies it from the build,
+# but keep this guard so a closure miss cannot leave the CLI unrunnable.
+$coreDll = Join-Path $bin 'libsrsp_core.dll'
+if ((Test-Path -LiteralPath $coreDll) -and -not (Test-Path -LiteralPath (Join-Path $stage 'libsrsp_core.dll'))) {
+    Copy-Item -LiteralPath $coreDll -Destination $stage -Force
+}
 $componentCount = Copy-Tree (Join-Path $root 'examples/components') (Join-Path $stage 'examples/components')
 
 foreach ($doc in @('README.md', 'LICENSE')) {
