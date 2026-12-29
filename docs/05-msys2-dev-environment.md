@@ -459,27 +459,11 @@ cmake --install deepseek/Temp/build/win-ucrt64-release --prefix dist/srsp-1.0.0-
 
 ## 10. CI
 
-工作流文件：`.github/workflows/ci.yml`。
+**2026-12-29 起 CI 全部取消**（用户要求）：仓库不再包含 `.github/workflows/ci.yml`，push / PR / `workflow_dispatch` 都不再触发 GitHub Actions。
 
-**2026-12-29 起 Linux CI 暂停**：按用户要求取消 GitHub 上的 Linux（Ubuntu）CI 任务；`docs` 检查改到 Windows runner 执行，仓库不再使用 `ubuntu-*` runner。
-
-| Job | Runner | 内容 |
-|---|---|---|
-| `windows-ucrt64` | `windows-latest` + `msys2/setup-msys2` (UCRT64) | 安装 GCC/CMake/Ninja/Catch2/nlohmann-json/protobuf/gRPC/python(jsonschema,yaml) → `win-ucrt64-debug` 配置、构建、`ctest` |
-| `docs` | `windows-latest` + `actions/setup-python` | `python tests/docs/check_docs.py`：JSON/YAML 解析 + Markdown 相对链接 |
-
-约定：
-
-- 两个 job 都设置 `SRSP_AI_MODEL=ci`，构建目录落在 `ci/Temp/build/<preset>`（已被 `.gitignore` 忽略）；
-- 门禁：构建 + 单测 + 契约测试必须通过；性能基准仅记录趋势，回归超过 15% 时告警（基准尚未进 CI）；
-- **本地等价命令**（Windows）：`cmake --preset win-ucrt64-debug && cmake --build --preset win-ucrt64-debug && ctest --preset win-ucrt64-debug --output-on-failure`；
-- 文档检查也可单独跑：`python tests/docs/check_docs.py`（缺少 PyYAML 时只跳过 YAML 部分）。
-- **Linux 相关执行暂停**（2026-12-29）：不运行 Linux job，也不做 Linux 构建/打包验证；恢复时机由用户或跨平台阶段决定。
-
-已验证 / 未验证（如实说明）：
-
-- ✅ 工作流 YAML 可解析（2 个 job）；本地 `check_docs.py` 通过；本地 Debug ctest 106/106；
-- ⚠️ **GitHub Actions 的实际运行未验证**（本地无 runner）；修改后的工作流尚未在 GitHub 上跑过。
+- 本地验证入口：`pwsh -File tools/ci/release_gate.ps1`（Debug ctest + docs/format + Release 基准）或 `ctest --preset win-ucrt64-debug --output-on-failure`；
+- 历史：2026-10-24 起有 `windows-ucrt64` 与 `docs` job；2026-12-29 先暂停 Linux CI（`docs` 改 Windows runner），随后按用户要求取消全部 CI；
+- 恢复：需要时重新添加 workflow；当前不做 CI 验证，所有验证以本地实测为准。
 
 ---
 

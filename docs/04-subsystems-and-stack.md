@@ -326,7 +326,7 @@ MATLAB/Simulink 通过边车（MATLAB Engine 或编译为 C 共享库）；Julia
 | 磁场 | IGRF-14 | — | 数据 + 自研 | — |
 | 性能剖析 | Tracy | 0.11+ | 需核实/自建 | Superluminal |
 | 文档 | MkDocs Material + Doxygen | — | ✅ | Sphinx |
-| CI | GitHub Actions + msys2/setup-msys2 | — | ✅ | GitLab CI |
+| CI | 本地 `release_gate`（GitHub Actions CI 已取消 2026-12-29） | — | ✅ | 需要时重建 CI |
 
 > "需核实/自建"的含义：MSYS2 官方仓库是否存在对应 UCRT64 包尚未逐一确认；`tools/env/check-msys2-packages.sh` 可在目标机器上一键核对并输出缺失清单。"已确认"表示已在 MSYS2 包页面或本机安装中核实。
 

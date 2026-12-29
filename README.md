@@ -221,7 +221,7 @@ ctest --preset linux-gcc-debug
 ## 9. 约定
 
 - 文档与讨论用中文；代码、标识符、提交信息用英文。
-- 契约（`api/`）是唯一真源；CI 校验 JSON/YAML 可解析、Markdown 链接可达（`ctest docs_check`）。
+- 契约（`api/`）是唯一真源；`docs_check` 校验 JSON/YAML 可解析、Markdown 链接可达（`ctest docs_check`）。
 - 所有插件声明能力版本与 ABI 版本；破坏性变更提升主版本。
 - 仿真线程内禁用墙钟与无序并行；确定性缺陷按 P0 处理。
 - 提交前：`clang-format`、`ctest`、必要时 `docs_check`。
@@ -236,7 +236,7 @@ ctest --preset linux-gcc-debug
 2. **健康事件入录制**：E1a 小切片（`World::on_event` 提交时派发 + `sim.health` MCAP channel）。
 3. **D1 收尾**：真实干净 VM（当前仅近似验证）、管理员 UAC 变体；签名/SBOM 待 B8。
 4. **B1 余项**：常驻 supervisor（重试/退避/心跳已有）；B6 ABA、B7 Data Bus、B8 签名按 `docs/07 §18` 触发条件。
-5. **跨平台暂停**：Linux 相关执行暂停（2026-12-29 起；GitHub Linux CI 已取消，CI 仅 Windows runner）；Linux/MSVC 验证待恢复时再排期。
+5. **CI / 跨平台暂停**：GitHub Actions CI 全部取消（2026-12-29，`ci.yml` 已移除）；Linux/MSVC 验证暂停，恢复时再排期。
 6. **Web 显示端（扩展，网关门控）**：`apps/gateway` 会话与数据接口、`web/` 浏览器视口、参数表单与插件管理（见 [13](docs/13-web-gateway.md)、`docs/07` B13–B16）。**触发条件（未达成前不启动 W10–W15）：≥2 个并发外部用户，或每周 ≥3 次远程运行，或用户明确要求演示。**
 
 ---
