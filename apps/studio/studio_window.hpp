@@ -11,6 +11,7 @@
 #define SRSP_STUDIO_STUDIO_WINDOW_HPP
 
 #include <srsp/core/world.hpp>
+#include <srsp/dynamics/assembly_dynamics.hpp>
 #include <srsp/dynamics/control.hpp>
 #include <srsp/dynamics/rigid_body.hpp>
 #include <srsp/model/srm.hpp>
@@ -90,6 +91,11 @@ class StudioWindow final : public QMainWindow {
   /** @brief Joint position in radians (q[7 + joint]). */
   [[nodiscard]] double joint_position(int joint) const;
 
+  /** @brief The Studio model WorldPose (inertial base translation, local mode). */
+  [[nodiscard]] const srsp::core::WorldPose& model_world_pose() const noexcept {
+    return assembly_->world_pose();
+  }
+
   /** @brief Last joint torque applied to the world. */
   [[nodiscard]] double commanded_joint_torque(int joint) const;
 
@@ -118,11 +124,12 @@ class StudioWindow final : public QMainWindow {
   bool use_rhi_ = false;
   srsp::render::Scene scene_{};
   std::unique_ptr<srsp::model::Model> model_;
+  void reset_dynamics();
   void configure_environment();
   void initialize_world();
 
   srsp::core::World world_;
-  std::unique_ptr<srsp::dynamics::RigidBodyDynamics> dynamics_;
+  std::unique_ptr<srsp::dynamics::AssemblyDynamics> assembly_;
   Eigen::VectorXd q_;
   Eigen::VectorXd v_;
   Eigen::VectorXd tau_;

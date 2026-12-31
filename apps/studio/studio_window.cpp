@@ -116,10 +116,10 @@ class Viewport final : public QWidget {
 StudioWindow::StudioWindow(QtRenderer* renderer, const srsp::model::Model& model, QWidget* parent)
     : QMainWindow(parent), renderer_(renderer) {
   model_ = std::make_unique<srsp::model::Model>(model);
-  dynamics_ = std::make_unique<srsp::dynamics::RigidBodyDynamics>(*model_);
-  q_ = dynamics_->neutral_configuration();
-  v_ = Eigen::VectorXd::Zero(dynamics_->nv());
-  tau_ = Eigen::VectorXd::Zero(dynamics_->nv());
+  assembly_ = std::make_unique<srsp::dynamics::AssemblyDynamics>(*model_);
+  q_ = assembly_->q();
+  v_ = assembly_->v();
+  tau_ = Eigen::VectorXd::Zero(assembly_->nv());
 
   configure_environment();
   initialize_world();
@@ -178,8 +178,10 @@ void StudioWindow::build_panels() {
   connect(play_button_, &QPushButton::clicked, this, [this] { toggle_play(); });
   connect(step_button, &QPushButton::clicked, this, [this] { advance(1); });
   connect(reset_button, &QPushButton::clicked, this, [this] {
-    q_ = dynamics_->neutral_configuration();
-    v_.setZero();
+    reset_dynamics();
+    world_.reset();
+    configure_environment();
+    initialize_world();
     steps_ = 0;
     timeline_->setValue(0);
     update_scene();
@@ -210,6 +212,14 @@ void StudioWindow::build_panels() {
 
   statusBar()->showMessage(QStringLiteral("model: %1").arg(QString::fromStdString(model_->name)));
 }
+void StudioWindow::reset_dynamics() {
+  assembly_ = std::make_unique<srsp::dynamics::AssemblyDynamics>(*model_);
+  q_ = assembly_->q();
+  v_ = assembly_->v();
+  tau_ = Eigen::VectorXd::Zero(assembly_->nv());
+  pid_.reset();
+}
+
 void StudioWindow::configure_environment() {
   srsp::core::EnvironmentSpec spec;
   spec.earth.id = "earth";
@@ -236,26 +246,26 @@ void StudioWindow::initialize_world() {
     statusBar()->showMessage(QString::fromStdString("world: " + error));
     return;
   }
-  world_.set_mover_for("entity/model", [this](srsp::core::WorldEntity* current, double dt,
-                                              const srsp::core::Vec3&, std::string*) {
-    const auto joints = static_cast<Eigen::Index>(model_->joints.size());
-    for (Eigen::Index i = 0; i < joints && 6 + i < tau_.size(); ++i) {
-      tau_[6 + i] = world_.joint_torque("entity/model", static_cast<std::size_t>(i));
-    }
-    if (pid_enabled_) {
-      tau_[6] = pid_.update(pid_target_value_, q_[7], v_[6], dt);
-    }
-    dynamics_->step(&q_, &v_, tau_, dt);
-    for (int axis = 0; axis < 3; ++axis) {
-      current->position_m[static_cast<std::size_t>(axis)] = q_[axis];
-      current->velocity_m_s[static_cast<std::size_t>(axis)] = v_[axis];
-    }
-    for (int axis = 0; axis < 4; ++axis) {
-      current->attitude[static_cast<std::size_t>(axis)] = q_[3 + axis];
-    }
-    current->omega_body_rad_s = {v_[3], v_[4], v_[5]};
-    return true;
-  });
+  world_.set_mover_for(
+      "entity/model", [this](srsp::core::WorldEntity* current, double dt,
+                             const srsp::core::Vec3& gravity, std::string* mover_error) {
+        const auto joints = static_cast<Eigen::Index>(model_->joints.size());
+        for (Eigen::Index i = 0; i < joints && 6 + i < tau_.size(); ++i) {
+          tau_[6 + i] = world_.joint_torque("entity/model", static_cast<std::size_t>(i));
+        }
+        if (pid_enabled_) {
+          tau_[6] = pid_.update(pid_target_value_, q_[7], v_[6], dt);
+        }
+        assembly_->set_world_pose(srsp::core::to_world_pose(*current));
+        assembly_->set_external_torque(tau_);
+        if (!assembly_->step(gravity, dt, mover_error)) {
+          return false;
+        }
+        q_ = assembly_->q();
+        v_ = assembly_->v();
+        assembly_->write_base(current);
+        return true;
+      });
 }
 void StudioWindow::set_pid_enabled(bool enabled) {
   pid_enabled_ = enabled;
@@ -331,8 +341,7 @@ bool StudioWindow::toggle_play() {
 
 void StudioWindow::on_timeline_moved(int value) {
   // Scrubbing replays from t = 0 deterministically.
-  q_ = dynamics_->neutral_configuration();
-  v_.setZero();
+  reset_dynamics();
   steps_ = 0;
   world_.reset();
   configure_environment();
@@ -361,8 +370,12 @@ void StudioWindow::update_scene() {
   scene.earth.color[1] = 0.35f;
   scene.earth.color[2] = 0.75f;
 
-  const auto poses = dynamics_->forward_kinematics(q_);
-  const auto& ids = dynamics_->body_ids();
+  Eigen::VectorXd q_world = q_;
+  for (int axis = 0; axis < 3; ++axis) {
+    q_world[axis] = assembly_->world_pose().position_m[static_cast<std::size_t>(axis)];
+  }
+  const auto poses = assembly_->forward_kinematics(q_world);
+  const auto& ids = assembly_->body_ids();
   for (std::size_t i = 0; i < poses.size(); ++i) {
     srsp::render::Sphere sphere;
     sphere.position_m[0] = poses[i].position.x();
@@ -392,7 +405,7 @@ void StudioWindow::refresh_properties() {
   properties_->addItem(QStringLiteral("model: %1").arg(QString::fromStdString(model_->name)));
   properties_->addItem(QStringLiteral("bodies: %1").arg(model_->bodies.size()));
   properties_->addItem(QStringLiteral("joints: %1").arg(model_->joints.size()));
-  properties_->addItem(QStringLiteral("dof: %1").arg(dynamics_->nv()));
+  properties_->addItem(QStringLiteral("dof: %1").arg(assembly_->nv()));
   properties_->addItem(QStringLiteral("step: %1").arg(steps_));
   properties_->addItem(
       QStringLiteral("time: %1 s").arg(static_cast<double>(steps_) * kStepSeconds));

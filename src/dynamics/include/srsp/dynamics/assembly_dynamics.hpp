@@ -98,6 +98,22 @@ class AssemblyDynamics {
   /** @brief Inertial translation authority while local mode is enabled. */
   [[nodiscard]] const srsp::core::WorldPose& world_pose() const noexcept { return world_pose_; }
 
+  /** @brief Optional generalized torque added to the computed tau on each step (size nv). */
+  void set_external_torque(const Eigen::VectorXd& tau) { external_torque_ = tau; }
+
+  /** @brief Clears the optional external generalized torque. */
+  void clear_external_torque() { external_torque_.resize(0); }
+
+  /** @brief Body ids in the order used by forward_kinematics(). */
+  [[nodiscard]] const std::vector<std::string>& body_ids() const noexcept {
+    return dynamics_.body_ids();
+  }
+
+  /** @brief Forward kinematics for an explicitly supplied world-frame q. */
+  [[nodiscard]] std::vector<Pose> forward_kinematics(const Eigen::VectorXd& q) const {
+    return dynamics_.forward_kinematics(q);
+  }
+
   /** @brief Writes the floating base pose/velocity into a world entity. */
   void write_base(srsp::core::WorldEntity* entity) const;
 
@@ -116,6 +132,7 @@ class AssemblyDynamics {
   std::vector<double> targets_;
   std::vector<double> limits_;
   std::vector<ControlEvent> events_;
+  Eigen::VectorXd external_torque_;
 };
 
 }  // namespace srsp::dynamics

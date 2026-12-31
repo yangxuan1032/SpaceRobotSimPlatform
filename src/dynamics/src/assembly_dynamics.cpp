@@ -115,6 +115,9 @@ bool AssemblyDynamics::step(const std::array<double, 3>& gravity_m_s2, double dt
     }
     tau = build_allocation_matrix(dynamics_, q_) * commands;
   }
+  if (external_torque_.size() == nv_) {
+    tau += external_torque_;
+  }
   dynamics_.step(&q_, &v_, tau, dt);
   for (Eigen::Index i = 0; i < q_.size(); ++i) {
     if (!std::isfinite(q_[i])) {

@@ -216,3 +216,4 @@ core ← bridge ← apps
 | WorldPose 局部平移模式（W4-P2） | unit.assembly_dynamics（rk4/semi 双跑等价 harness）、unit.world（kPoint 视图） |
 | 常驻 supervisor（E4/B1） | integration.cli_supervise_restart（强杀后 recovered_ms=199，checks=6 restarts=1 OK） |
 | docs-gate（E5） | elease_gate.ps1 → 	ests/docs/check_counts.py（README/docs/01/docs/11 计数一致 + B 清单 16 行） |
+| Studio WorldPose 迁移（W4） | integration.studio_selftest、integration.studio_ui、integration.studio_ui_rhi |
