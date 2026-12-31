@@ -35,11 +35,11 @@ env:
   SRSP_AI_MODEL: ci
   CCACHE_DIR: ${{ github.workspace }}/ci/Temp/cache/ccache
   # push/PR -> Debug; schedule -> Release; manual -> the selected preset.
-  PRESET: ${{ github.event_name == 'schedule' && 'win-ucrt64-release' || (inputs.preset || 'win-ucrt64-debug') }}
+  PRESET: ${{ github.event_name == 'schedule' && 'win-ucrt64-release' || (github.event.inputs.preset || 'win-ucrt64-debug') }}
 
 jobs:
   test:
-    name: windows / UCRT64 ${{ env.PRESET }}
+    name: windows / UCRT64
     runs-on: windows-latest
     defaults:
       run:
