@@ -33,6 +33,40 @@ AssemblyDynamics::AssemblyDynamics(const srsp::model::Model& model)
   targets_.assign(model_.joints.size(), 0.0);
 }
 
+void AssemblyDynamics::set_world_pose(const srsp::core::WorldPose& pose) noexcept {
+  world_pose_ = pose;
+  if (!local_translation_) {
+    for (int axis = 0; axis < 3; ++axis) {
+      q_[axis] = pose.position_m[static_cast<std::size_t>(axis)];
+      v_[axis] = pose.velocity_m_s[static_cast<std::size_t>(axis)];
+    }
+  }
+}
+
+void AssemblyDynamics::enable_local_translation() noexcept {
+  if (local_translation_) {
+    return;
+  }
+  world_pose_.position_m = {q_[0], q_[1], q_[2]};
+  world_pose_.velocity_m_s = {v_[0], v_[1], v_[2]};
+  for (int axis = 0; axis < 3; ++axis) {
+    q_[axis] = 0.0;
+    v_[axis] = 0.0;
+  }
+  local_translation_ = true;
+}
+
+void AssemblyDynamics::disable_local_translation() noexcept {
+  if (!local_translation_) {
+    return;
+  }
+  for (int axis = 0; axis < 3; ++axis) {
+    q_[axis] = world_pose_.position_m[static_cast<std::size_t>(axis)];
+    v_[axis] = world_pose_.velocity_m_s[static_cast<std::size_t>(axis)];
+  }
+  local_translation_ = false;
+}
+
 bool AssemblyDynamics::set_control_law(ControlLaw law, PidGains gains,
                                        std::vector<double> targets) {
   if (law == ControlLaw::kLqr) {
@@ -54,6 +88,12 @@ bool AssemblyDynamics::step(const std::array<double, 3>& gravity_m_s2, double dt
       *error = "step length must be positive";
     }
     return false;
+  }
+  if (local_translation_) {
+    for (int axis = 0; axis < 3; ++axis) {
+      q_[axis] = 0.0;
+      v_[axis] = 0.0;
+    }
   }
   dynamics_.set_gravity(Eigen::Vector3d(gravity_m_s2[0], gravity_m_s2[1], gravity_m_s2[2]));
   events_.clear();
@@ -92,6 +132,27 @@ bool AssemblyDynamics::step(const std::array<double, 3>& gravity_m_s2, double dt
       return false;
     }
   }
+  if (local_translation_) {
+    srsp::core::WorldPose updated = world_pose_;
+    for (int axis = 0; axis < 3; ++axis) {
+      updated.position_m[static_cast<std::size_t>(axis)] +=
+          updated.velocity_m_s[static_cast<std::size_t>(axis)] * dt + q_[axis];
+      updated.velocity_m_s[static_cast<std::size_t>(axis)] += v_[axis];
+    }
+    for (double value : updated.position_m) {
+      if (!std::isfinite(value)) {
+        if (error != nullptr) {
+          *error = "non-finite world pose";
+        }
+        return false;
+      }
+    }
+    world_pose_ = updated;
+    for (int axis = 0; axis < 3; ++axis) {
+      q_[axis] = 0.0;
+      v_[axis] = 0.0;
+    }
+  }
   return true;
 }
 
@@ -100,8 +161,10 @@ void AssemblyDynamics::write_base(srsp::core::WorldEntity* entity) const {
     return;
   }
   for (int axis = 0; axis < 3; ++axis) {
-    entity->position_m[static_cast<std::size_t>(axis)] = q_[axis];
-    entity->velocity_m_s[static_cast<std::size_t>(axis)] = v_[axis];
+    entity->position_m[static_cast<std::size_t>(axis)] =
+        local_translation_ ? world_pose_.position_m[static_cast<std::size_t>(axis)] : q_[axis];
+    entity->velocity_m_s[static_cast<std::size_t>(axis)] =
+        local_translation_ ? world_pose_.velocity_m_s[static_cast<std::size_t>(axis)] : v_[axis];
   }
   for (int axis = 0; axis < 4; ++axis) {
     entity->attitude[static_cast<std::size_t>(axis)] = q_[3 + axis];

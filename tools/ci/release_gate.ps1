@@ -64,7 +64,12 @@ Gate 'docs and cli counts agree' {
         return $false
     }
     Write-Host "readme=$($found.Groups[1].Value) ctest=$total"
-    return ($found.Groups[1].Value.Trim() -eq $total.Trim())
+    if ($found.Groups[1].Value.Trim() -ne $total.Trim()) {
+        return $false
+    }
+    $counts = & python (Join-Path $root 'tests/docs/check_counts.py') $total 2>&1
+    Write-Host ($counts -join "`n")
+    return $LASTEXITCODE -eq 0
 }
 
 Gate 'format_check' {

@@ -50,6 +50,7 @@
 #include <thread>
 #include <vector>
 
+#include <csignal>
 #include <cstdio>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -80,12 +81,16 @@ void print_usage() {
       "  srsp-cli component validate <manifest.json>\n"
       "  srsp-cli plugin install <pkg> [--allow-unsigned] [--public-key <file>]\n"
       "  srsp-cli plugin list|rollback|enable <id> <version> [--install-root <dir>]\n"
-      "  srsp-cli world [--steps N] [--dt S] [--record <mcap>]\n"
+      "  srsp-cli world [--steps N] [--dt S] [--record <mcap>] [--wheel-torque N] "
+      "[--wheel-max-momentum N]\n"
       "  srsp-cli soak --plugin <path> [--minutes N] [--sleep-ms N] [--workload ping|step|record] "
       "[--integrator rk4|semi] "
       "[--model <srm>]\n"
       "  srsp-cli demo --transport inproc|sidecar --plugin <path> [--method <name>] [--lock "
-      "<file>] [--trust <level>]\n",
+      "<file>] [--trust <level>]\n"
+      "  srsp-cli supervise --plugin <path> --sidecar-exe <path> [--sidecar-script <py>] "
+      "[--checks N] [--interval-ms N] [--max-restarts N] [--backoff-ms N] "
+      "[--kill-once-after-checks N] [--method <name>]\n",
       stderr);
 }
 
@@ -341,6 +346,143 @@ int run_sidecar_demo(const std::vector<std::string>& args) {
   child.wait();
   return result;
 }
+// E4: resident supervisor. Keeps one sidecar alive, probes it and restarts
+// with exponential backoff; --checks bounds the loop for automated tests.
+std::sig_atomic_t g_supervisor_stop = 0;
+void supervisor_stop_handler(int) {
+  g_supervisor_stop = 1;
+}
+
+int run_supervise(const std::vector<std::string>& args) {
+  const std::string plugin_path = option_value(args, "--plugin");
+  const std::string sidecar_exe = option_value(args, "--sidecar-exe");
+  const std::string sidecar_script = option_value(args, "--sidecar-script");
+  const std::string method =
+      option_value(args, "--method").empty() ? "core.ping" : option_value(args, "--method");
+  const std::string checks_text = option_value(args, "--checks");
+  const int checks_target = checks_text.empty() ? 0 : std::atoi(checks_text.c_str());
+  const std::string interval_text = option_value(args, "--interval-ms");
+  const int interval_ms =
+      interval_text.empty() ? 500 : std::max(1, std::atoi(interval_text.c_str()));
+  const std::string restart_text = option_value(args, "--max-restarts");
+  const int max_restarts = restart_text.empty() ? 3 : std::max(0, std::atoi(restart_text.c_str()));
+  const std::string backoff_text = option_value(args, "--backoff-ms");
+  const int base_backoff_ms =
+      backoff_text.empty() ? 100 : std::max(1, std::atoi(backoff_text.c_str()));
+  const std::string kill_text = option_value(args, "--kill-once-after-checks");
+  const int kill_after_checks = kill_text.empty() ? 0 : std::atoi(kill_text.c_str());
+  if (plugin_path.empty() || sidecar_exe.empty()) {
+    std::fputs("error: supervise needs --plugin <path> and --sidecar-exe <path>\n", stderr);
+    return kExitFailure;
+  }
+
+  const std::string token = make_token();
+  std::vector<std::string> child_args;
+  if (!sidecar_script.empty()) {
+    child_args.push_back(sidecar_script);
+  }
+  child_args.insert(child_args.end(), {"--port", "0", "--token", token, "--plugin", plugin_path});
+
+  srsp::bridge::SidecarProcess child;
+  const auto launch = [&]() -> std::string {
+    if (!child.start(sidecar_exe, child_args)) {
+      return {};
+    }
+    std::string line;
+    if (!child.read_line(&line, 10000) || line.rfind("READY ", 0) != 0) {
+      child.terminate();
+      child.wait();
+      return {};
+    }
+    return "127.0.0.1:" + line.substr(6);
+  };
+
+  std::string address = launch();
+  if (address.empty()) {
+    std::fprintf(stderr, "error: could not start sidecar: %s\n", sidecar_exe.c_str());
+    return kExitFailure;
+  }
+
+  g_supervisor_stop = 0;
+  std::signal(SIGINT, supervisor_stop_handler);
+  int checks = 0;
+  int restarts = 0;
+  bool killed_once = false;
+  bool success = false;
+  std::chrono::steady_clock::time_point recovery_started{};
+  bool recovery_pending = false;
+
+  std::unique_ptr<srsp::bridge::SidecarHost> client;
+  while (!g_supervisor_stop && (checks_target <= 0 || checks < checks_target)) {
+    bool ok = false;
+    if (!client) {
+      client = std::make_unique<srsp::bridge::SidecarHost>(address, token, 5000);
+      srsp_error connect_error{};
+      if (client->connect(&connect_error) != SRSP_OK) {
+        client.reset();
+      }
+    }
+    if (client && client->ping(static_cast<std::uint64_t>(checks))) {
+      std::string payload;
+      srsp_error invoke_error{};
+      ok = client->invoke(method, std::string{}, &payload, &invoke_error) == SRSP_OK;
+    }
+    if (ok) {
+      ++checks;
+      if (checks_target > 0 && checks >= checks_target) {
+        success = true;
+        break;
+      }
+      if (kill_after_checks > 0 && !killed_once && checks >= kill_after_checks) {
+        killed_once = true;
+        std::fprintf(stderr, "info: injecting sidecar kill after %d checks\n", checks);
+      } else {
+        if (recovery_pending) {
+          const auto recovered_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        std::chrono::steady_clock::now() - recovery_started)
+                                        .count();
+          std::printf("supervise recovered_ms=%lld\n", static_cast<long long>(recovered_ms));
+          recovery_pending = false;
+        }
+        std::printf("supervise check=%d ok\n", checks);
+        std::fflush(stdout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(interval_ms));
+        continue;
+      }
+    }
+    if (restarts >= max_restarts) {
+      std::fputs("error: supervise restart limit reached\n", stderr);
+      break;
+    }
+    ++restarts;
+    recovery_started = std::chrono::steady_clock::now();
+    recovery_pending = true;
+    const int backoff_ms = base_backoff_ms << std::min(restarts - 1, 5);
+    client.reset();
+    child.terminate();
+    child.wait();
+    std::fprintf(stderr, "info: supervise restart=%d backoff=%d ms\n", restarts, backoff_ms);
+    std::this_thread::sleep_for(std::chrono::milliseconds(backoff_ms));
+    address = launch();
+    if (address.empty()) {
+      std::fputs("error: could not restart the sidecar\n", stderr);
+      break;
+    }
+  }
+  if (client) {
+    client->shutdown();
+    client.reset();
+  }
+  child.terminate();
+  child.wait();
+  if (checks_target <= 0 && g_supervisor_stop) {
+    success = true;
+  }
+  std::printf("supervise checks=%d restarts=%d result=%s\n", checks, restarts,
+              success ? "OK" : "FAILED");
+  return success ? 0 : kExitFailure;
+}
+
 #endif  // SRSP_HAVE_SIDECAR
 
 /// Long-running loop used by the soak test: keeps the context and plugin
@@ -741,8 +883,13 @@ int run_world(const std::vector<std::string>& args) {
   std::string law = "none";
   double target = 0.0;
   std::string celestial_path;
+  bool absolute_translation = false;
+  double wheel_torque = 0.0;
+  double wheel_max_momentum = 0.0;
   for (std::size_t i = 2; i + 1 < args.size(); ++i) {
-    if (args[i] == "--steps") {
+    if (args[i] == "--absolute-translation") {
+      absolute_translation = true;
+    } else if (args[i] == "--steps") {
       steps = std::atoi(args[i + 1].c_str());
     } else if (args[i] == "--dt") {
       dt = std::atof(args[i + 1].c_str());
@@ -756,6 +903,10 @@ int run_world(const std::vector<std::string>& args) {
       target = std::atof(args[i + 1].c_str());
     } else if (args[i] == "--celestial") {
       celestial_path = args[i + 1];
+    } else if (args[i] == "--wheel-torque") {
+      wheel_torque = std::atof(args[i + 1].c_str());
+    } else if (args[i] == "--wheel-max-momentum") {
+      wheel_max_momentum = std::atof(args[i + 1].c_str());
     }
   }
   if (steps <= 0) {
@@ -772,6 +923,7 @@ int run_world(const std::vector<std::string>& args) {
   srsp::core::WorldEntity satellite;
   satellite.id = "entity/satellite";
   satellite.velocity_m_s = {1.0, 0.0, 0.0};
+  satellite.wheel_max_momentum_nms = wheel_max_momentum;
   srsp::core::WorldEntity probe;
   probe.id = "entity/probe";
   probe.position_m = {10.0, 0.0, 0.0};
@@ -779,6 +931,14 @@ int run_world(const std::vector<std::string>& args) {
   if (!world.add_entity(satellite, &error) || !world.add_entity(probe, &error)) {
     std::fprintf(stderr, "error: %s\n", error.c_str());
     return kExitFailure;
+  }
+
+  if (wheel_torque != 0.0) {
+    srsp::core::WorldCommand wheel;
+    wheel.entity = "entity/satellite";
+    wheel.kind = srsp::core::WorldCommandKind::kSetWheelTorque;
+    wheel.value = wheel_torque;
+    world.push_command(wheel);
   }
 
   // Optional assembly: the World delegates its step to RigidBodyDynamics.
@@ -807,6 +967,9 @@ int run_world(const std::vector<std::string>& args) {
       return kExitFailure;
     }
     assembly = std::make_unique<srsp::dynamics::AssemblyDynamics>(loaded.model);
+    if (absolute_translation) {
+      assembly->disable_local_translation();
+    }
     if (law == "pid") {
       std::vector<double> targets(loaded.model.joints.size(), 0.0);
       if (!targets.empty()) {
@@ -828,6 +991,7 @@ int run_world(const std::vector<std::string>& args) {
     world.set_mover_for(
         "entity/assembly", [&assembly](srsp::core::WorldEntity* current, double step_dt,
                                        const srsp::core::Vec3& gravity, std::string* mover_error) {
+          assembly->set_world_pose(srsp::core::to_world_pose(*current));
           if (!assembly->step({gravity[0], gravity[1], gravity[2]}, step_dt, mover_error)) {
             return false;
           }
@@ -840,6 +1004,7 @@ int run_world(const std::vector<std::string>& args) {
   srsp::record::McapWriter writer;
   std::uint32_t channel_id = 0;
   bool recording = false;
+  std::map<std::string, std::string> record_metadata{{"abi", "1"}};
   if (!record_path.empty()) {
     if (!writer.open(record_path, "srsp.world")) {
       std::fprintf(stderr, "error: cannot open '%s'\n", record_path.c_str());
@@ -849,20 +1014,35 @@ int run_world(const std::vector<std::string>& args) {
     run.integrator = srsp::record::IntegratorTag::kRk4;
     run.force_models = "none";  // The CLI world does not configure an environment.
     run.force_models = celestial_id == "none" ? "none" : "central";
-    std::map<std::string, std::string> metadata{{"abi", "1"}};
     for (const auto& [key, value] : srsp::record::run_metadata_map(run)) {
-      metadata[key] = value;
+      record_metadata[key] = value;
     }
     const std::uint32_t schema = writer.add_schema("srsp.world.state/1", "raw-f64", "{}");
-    channel_id = writer.add_channel(schema, "sim.state", "raw-f64", metadata);
+    channel_id = writer.add_channel(schema, "sim.state", "raw-f64", record_metadata);
     recording = true;
   }
 
   std::uint64_t events = 0;
   std::uint64_t health_events = 0;
+  std::uint32_t health_channel_id = 0;
+  std::uint64_t health_sequence = 0;
   world.on_event = [&](const srsp::core::WorldEvent& event) {
-    (void)event;
     ++health_events;
+    if (!recording) {
+      return;
+    }
+    if (health_channel_id == 0) {
+      const std::uint32_t health_schema = writer.add_schema("srsp.world.health/1", "json", "{}");
+      health_channel_id = writer.add_channel(health_schema, "sim.health", "json", record_metadata);
+    }
+    const nlohmann::json payload{{"step", world.step_index()},
+                                 {"kind", event.kind},
+                                 {"entity", event.entity},
+                                 {"value", event.value}};
+    const std::string text = payload.dump();
+    const auto stamp =
+        static_cast<std::uint64_t>(static_cast<double>(world.step_index()) * dt * 1.0e9);
+    writer.write_message(health_channel_id, ++health_sequence, stamp, text.data(), text.size());
   };
   world.on_commit = [&](const srsp::core::SnapshotId& id,
                         const std::vector<srsp::core::WorldEntity>& states) {
@@ -1149,6 +1329,20 @@ int main(int argc, char** argv) {
         std::printf("  metadata %s=%s\n", key.c_str(), value.c_str());
       }
     }
+    std::size_t health_messages = 0;
+    for (const auto& channel : reader.channels()) {
+      if (channel.topic != "sim.health") {
+        continue;
+      }
+      for (const auto& message : reader.messages()) {
+        if (message.channel_id == channel.id) {
+          ++health_messages;
+        }
+      }
+    }
+    if (health_messages > 0) {
+      std::printf("health_messages=%zu\n", health_messages);
+    }
     std::printf("replay allowed=%s read_only=%s reason=%s\n", decision.allowed ? "yes" : "no",
                 decision.read_only ? "yes" : "no",
                 decision.reason.empty() ? "<none>" : decision.reason.c_str());
@@ -1169,6 +1363,14 @@ int main(int argc, char** argv) {
   }
   if (command == "demo") {
     return run_demo(args);
+  }
+  if (command == "supervise") {
+#if defined(SRSP_HAVE_SIDECAR)
+    return run_supervise(args);
+#else
+    std::fputs("error: this build does not include the gRPC sidecar bridge\n", stderr);
+    return kExitUnsupported;
+#endif
   }
   if (command == "soak") {
     return run_soak(args);

@@ -126,7 +126,7 @@ core ← bridge ← apps
 
 `core` 不得依赖任何上层；`render`/`record` 互不依赖；插件的 C ABI 只经由 `core_api.h`。
 
-## 5. 测试覆盖（当前 106 项）
+## 5. 测试覆盖（当前 110 项）
 
 | 模块 | 代表测试 |
 |---|---|
@@ -212,3 +212,7 @@ core ← bridge ← apps
 组件规范见 [12 组件标准](12-component-standard.md)。
 | Kepler 星历 | `unit.environment`、`unit.world`（时间推进/reset） |
 | WorldPose 类型/视图（W4-P1） | unit.world、unit.assembly_dynamics（round-trip/默认值） |
+| 健康事件录制（sim.health，E1a） | integration.cli_world_health_record、integration.cli_world_health_inspect、unit.world |
+| WorldPose 局部平移模式（W4-P2） | unit.assembly_dynamics（rk4/semi 双跑等价 harness）、unit.world（kPoint 视图） |
+| 常驻 supervisor（E4/B1） | integration.cli_supervise_restart（强杀后 recovered_ms=199，checks=6 restarts=1 OK） |
+| docs-gate（E5） | elease_gate.ps1 → 	ests/docs/check_counts.py（README/docs/01/docs/11 计数一致 + B 清单 16 行） |

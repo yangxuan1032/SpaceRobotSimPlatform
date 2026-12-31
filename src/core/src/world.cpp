@@ -153,6 +153,7 @@ void World::reset() {
   joint_torques_.clear();
   step_index_ = 0;
   time_s_ = 0.0;
+  step_events_.clear();
 }
 double World::joint_torque(const std::string& entity, std::size_t joint) const {
   const auto entity_it = joint_torques_.find(entity);
@@ -276,6 +277,7 @@ bool World::step(double dt, std::string* error) {
   }
 
   // Build the next state without touching the committed one.
+  step_events_.clear();
   std::vector<WorldEntity> next = entities_;
   for (const auto& command : pending_) {
     const auto it = std::find_if(next.begin(), next.end(), [&](const WorldEntity& entity) {
@@ -459,9 +461,7 @@ bool World::step(double dt, std::string* error) {
         const double next = entity.wheel_momentum_nms + entity.wheel_torque_nm * dt;
         const double clamped =
             std::clamp(next, -entity.wheel_max_momentum_nms, entity.wheel_max_momentum_nms);
-        if (clamped != next && on_event) {
-          on_event(WorldEvent{"wheel_saturation", entity.id, next - clamped});
-        }
+        step_events_.push_back(WorldEvent{"wheel_saturation", entity.id, next - clamped});
         const double applied = (clamped - entity.wheel_momentum_nms) / dt;
         entity.wheel_momentum_nms = clamped;
         tau_body[0] -= applied;
@@ -471,9 +471,7 @@ bool World::step(double dt, std::string* error) {
           std::abs(entity.wheel_momentum_nms) >= entity.wheel_max_momentum_nms * 0.99) {
         const double delta =
             std::min(std::abs(entity.wheel_momentum_nms), entity.desaturation_torque_nm * dt);
-        if (on_event) {
-          on_event(WorldEvent{"wheel_desaturation", entity.id, delta});
-        }
+        step_events_.push_back(WorldEvent{"wheel_desaturation", entity.id, delta});
         const double sign = entity.wheel_momentum_nms > 0.0 ? 1.0 : -1.0;
         entity.wheel_momentum_nms -= sign * delta;
         tau_body[0] += sign * delta / dt;
@@ -484,9 +482,7 @@ bool World::step(double dt, std::string* error) {
           entity.mass_kg -= burned;
           if (entity.propellant_kg <= 0.0) {
             entity.propellant_kg = 0.0;
-            if (on_event) {
-              on_event(WorldEvent{"propellant_exhausted", entity.id, 0.0});
-            }
+            step_events_.push_back(WorldEvent{"propellant_exhausted", entity.id, 0.0});
           }
         }
       }
@@ -534,9 +530,7 @@ bool World::step(double dt, std::string* error) {
       if (entity.propellant_kg <= 0.0) {
         entity.propellant_kg = 0.0;
         entity.thrust_n = 0.0;
-        if (on_event) {
-          on_event(WorldEvent{"propellant_exhausted", entity.id, 0.0});
-        }
+        step_events_.push_back(WorldEvent{"propellant_exhausted", entity.id, 0.0});
       }
     }
     update_mass_properties(&entity);
@@ -558,6 +552,12 @@ bool World::step(double dt, std::string* error) {
   if (on_commit) {
     on_commit(store_.latest_id(), entities_);
   }
+  if (on_event) {
+    for (const WorldEvent& event : step_events_) {
+      on_event(event);
+    }
+  }
+  step_events_.clear();
   return true;
 }
 

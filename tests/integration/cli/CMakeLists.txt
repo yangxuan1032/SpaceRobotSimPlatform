@@ -268,3 +268,37 @@ if(WIN32 AND SRSP_CLI_PLUGIN_PACKAGE)
     TIMEOUT 180
     PASS_REGULAR_EXPRESSION "PASS: cli plugin install verifies and switches versions")
 endif()
+# E1a: health transitions are recorded on a lazily created sim.health channel.
+add_test(NAME integration.cli_world_health_record
+  COMMAND srsp_cli world --steps 3 --dt 0.1
+          --celestial "${CMAKE_SOURCE_DIR}/examples/components/earth.component.json"
+          --wheel-torque 1.0 --wheel-max-momentum 0.05
+          --record "${CMAKE_CURRENT_BINARY_DIR}/world-health.mcap")
+set_tests_properties(integration.cli_world_health_record PROPERTIES
+  TIMEOUT 30
+  PASS_REGULAR_EXPRESSION "health=3")
+
+add_test(NAME integration.cli_world_health_inspect
+  COMMAND srsp_cli inspect "${CMAKE_CURRENT_BINARY_DIR}/world-health.mcap")
+set_tests_properties(integration.cli_world_health_inspect PROPERTIES
+  TIMEOUT 30
+  DEPENDS integration.cli_world_health_record
+  PASS_REGULAR_EXPRESSION "health_messages=3")
+# E3: explicit rollback switch keeps the legacy absolute-translation adapter.
+add_test(NAME integration.cli_world_assembly_absolute
+  COMMAND srsp_cli world --model "${CMAKE_SOURCE_DIR}/examples/models/arm6.srm.json"
+          --steps 50 --law pid --target 0.2 --absolute-translation)
+set_tests_properties(integration.cli_world_assembly_absolute PROPERTIES
+  TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "assembly nq=13 nv=12 law=pid")
+# E4: resident supervisor restarts a killed sidecar and recovers checks.
+if(TARGET srsp_sidecar)
+  add_test(NAME integration.cli_supervise_restart
+    COMMAND srsp_cli supervise --plugin $<TARGET_FILE:srsp_hello_plugin>
+            --sidecar-exe $<TARGET_FILE:srsp_sidecar>
+            --checks 6 --interval-ms 20 --kill-once-after-checks 2
+            --backoff-ms 50 --max-restarts 2)
+  set_tests_properties(integration.cli_supervise_restart PROPERTIES
+    TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "supervise checks=6 restarts=1 result=OK")
+endif()

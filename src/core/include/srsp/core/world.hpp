@@ -239,7 +239,12 @@ class World {
   /** @brief Called after every committed step, before the next step begins. */
   std::function<void(const SnapshotId&, const std::vector<WorldEntity>&)> on_commit;
 
-  /** @brief Receives health transitions during a step (saturation, depletion). */
+  /**
+ * @brief Receives health transitions after a successful step commit.
+ *
+ * Dispatched once
+   * per accumulated event, after on_commit; failed steps emit nothing.
+ */
   std::function<void(const WorldEvent&)> on_event;
 
   /** @brief Bytes per entity in the encoded snapshot. */
@@ -276,6 +281,7 @@ class World {
   SnapshotStore store_;
   std::uint64_t step_index_ = 0;
   double time_s_ = 0.0;
+  std::vector<WorldEvent> step_events_;
 };
 
 }  // namespace srsp::core

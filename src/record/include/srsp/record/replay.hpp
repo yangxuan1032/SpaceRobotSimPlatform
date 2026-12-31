@@ -37,7 +37,7 @@ struct ReplayDecision {
 
 /** @brief Encoding values the reader understands. */
 [[nodiscard]] inline bool known_encoding(const std::string& encoding) {
-  return encoding == "raw-f64" || encoding == "arrow" || encoding == "";
+  return encoding == "raw-f64" || encoding == "arrow" || encoding == "json" || encoding == "";
 }
 
 /**

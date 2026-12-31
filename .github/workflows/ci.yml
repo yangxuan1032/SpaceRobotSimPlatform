@@ -101,14 +101,15 @@ jobs:
       - name: build
         run: cmake --build --preset "$PRESET" --parallel
 
-      - name: release gate (ctest, docs, format, readme count)
+      - name: release gate (ctest, docs, format, docs-gate counts)
         run: |
           set -e
           export SRSP_AI_MODEL=ci
           # One gate locally and in CI: ctest (all fixtures are injected by
-          # tests/*/CMakeLists.txt), docs_check, format_check and the
-          # readme-vs-ctest count. Performance budgets stay SKIPPED in Debug
-          # and become active in the Release preset.
+          # tests/*/CMakeLists.txt), docs_check, format_check, and the docs-gate
+          # (tests/docs/check_counts.py: README/docs/01/docs/11 counts and the
+          # docs/07 B1-B16 rows). Performance budgets stay SKIPPED in Debug and
+          # become active in the Release preset.
           powershell.exe -NoProfile -ExecutionPolicy Bypass \
             -File tools/ci/release_gate.ps1 \
             -Model ci -Preset "$PRESET" -BenchPreset win-ucrt64-release

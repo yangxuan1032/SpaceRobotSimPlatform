@@ -78,12 +78,34 @@ class AssemblyDynamics {
   /** @brief Currently active law. */
   [[nodiscard]] ControlLaw control_law() const noexcept { return law_; }
 
+  /**
+   * @brief Enables W4-P2 local translation mode (opt-in, default off).
+   *
+   * Copies q_[0..3] / v_[0..3] into world_pose() and zeroes them. Each step then
+   * integrates only local increments and accumulates them into world_pose();
+   * attitude and joint coordinates are unchanged.
+   */
+  void enable_local_translation() noexcept;
+
+  /** @brief Returns to absolute q/v translation and copies world_pose() back. */
+  void disable_local_translation() noexcept;
+
+  [[nodiscard]] bool local_translation() const noexcept { return local_translation_; }
+
+  /** @brief Sets the inertial translation authority (also copies it into q/v when absolute). */
+  void set_world_pose(const srsp::core::WorldPose& pose) noexcept;
+
+  /** @brief Inertial translation authority while local mode is enabled. */
+  [[nodiscard]] const srsp::core::WorldPose& world_pose() const noexcept { return world_pose_; }
+
   /** @brief Writes the floating base pose/velocity into a world entity. */
   void write_base(srsp::core::WorldEntity* entity) const;
 
  private:
   srsp::model::Model model_;
   RigidBodyDynamics dynamics_;
+  bool local_translation_ = true;
+  srsp::core::WorldPose world_pose_;
   Eigen::VectorXd q_;
   Eigen::VectorXd v_;
   int nq_ = 0;

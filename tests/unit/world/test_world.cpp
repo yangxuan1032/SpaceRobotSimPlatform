@@ -727,3 +727,86 @@ TEST_CASE("WorldPose views round-trip the entity translation", "[world][pose]") 
   CHECK(target.attitude == attitude);
   srsp::core::apply_world_pose(pose, nullptr);
 }
+TEST_CASE("health events are dispatched only after a committed step", "[world][health]") {
+  World world;
+  std::vector<srsp::core::WorldEvent> events;
+  std::vector<std::string> order;
+  world.on_event = [&](const srsp::core::WorldEvent& event) {
+    events.push_back(event);
+    order.push_back("event");
+  };
+  world.on_commit = [&](const srsp::core::SnapshotId&,
+                        const std::vector<srsp::core::WorldEntity>&) { order.push_back("commit"); };
+  WorldEntity craft;
+  craft.id = "entity/a";
+  craft.mass_kg = 100.0;
+  craft.inertia = {10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0};
+  craft.wheel_max_momentum_nms = 0.05;
+  craft.position_m = {7.0e6, 0.0, 0.0};
+  craft.velocity_m_s = {0.0, srsp::core::circular_speed(3.986004418e14, 7.0e6), 0.0};
+  std::string error;
+  REQUIRE(world.add_entity(craft, &error));
+  world.set_environment(sun_and_earth());
+  WorldCommand command;
+  command.entity = "entity/a";
+  command.kind = srsp::core::WorldCommandKind::kSetWheelTorque;
+  command.value = 1.0;
+  world.push_command(command);
+  REQUIRE(world.step(0.1, &error));
+  REQUIRE(!events.empty());
+  REQUIRE(!order.empty());
+  CHECK(order.front() == "commit");
+  bool dispatched = false;
+  for (const auto& entry : order) {
+    dispatched = dispatched || entry == "event";
+  }
+  CHECK(dispatched);
+
+  World failing;
+  std::vector<srsp::core::WorldEvent> failed_events;
+  failing.on_event = [&](const srsp::core::WorldEvent& event) { failed_events.push_back(event); };
+  WorldEntity first = craft;
+  REQUIRE(failing.add_entity(first, &error));
+  failing.set_environment(sun_and_earth());
+  WorldEntity second;
+  second.id = "entity/b";
+  REQUIRE(failing.add_entity(second, &error));
+  failing.set_mover_for("entity/b", [](srsp::core::WorldEntity*, double, const srsp::core::Vec3&,
+                                       std::string* mover_error) {
+    if (mover_error != nullptr) {
+      *mover_error = "forced failure";
+    }
+    return false;
+  });
+  failing.push_command(command);
+  std::string failure;
+  CHECK_FALSE(failing.step(0.1, &failure));
+  CHECK(failed_events.empty());
+  CHECK(failing.step_index() == 0);
+}
+TEST_CASE("WorldPose view follows the point path", "[world][pose]") {
+  World world;
+  WorldEntity point;
+  point.id = "entity/point";
+  point.position_m = {7.0e6, 0.0, 0.0};
+  point.velocity_m_s = {0.0, srsp::core::circular_speed(3.986004418e14, 7.0e6), 0.0};
+  std::string error;
+  REQUIRE(world.add_entity(point, &error));
+  world.set_environment(sun_and_earth());
+  double max_quat_norm = 0.0;
+  for (int step = 0; step < 200; ++step) {
+    REQUIRE(world.step(0.01, &error));
+    const auto* entity = world.find("entity/point");
+    REQUIRE(entity != nullptr);
+    const srsp::core::WorldPose pose = srsp::core::to_world_pose(*entity);
+    CHECK(pose.position_m == entity->position_m);
+    CHECK(pose.velocity_m_s == entity->velocity_m_s);
+    double norm = 0.0;
+    for (double value : entity->attitude) {
+      norm += value * value;
+    }
+    max_quat_norm = std::max(max_quat_norm, std::abs(std::sqrt(norm) - 1.0));
+  }
+  std::printf("kPoint WorldPose harness: max |norm(q)-1| = %.3e\n", max_quat_norm);
+  CHECK(max_quat_norm < 1e-9);
+}
