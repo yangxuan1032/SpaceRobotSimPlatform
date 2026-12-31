@@ -505,6 +505,24 @@ cmake --install deepseek/Temp/build/win-ucrt64-release --prefix dist/srsp-1.0.0-
 
 ---
 
+
+### 10.3 CI 配置与工程改动同步检查（每次提交/推送前强制）
+
+规则来源：`AGENTS.md` §4、`tools/ai/workflows/executor.md`、`tools/ai/skills/work-log/SKILL.md`。**每次 commit / push 前**检查 CI 配置是否覆盖本次改动后的工程；不匹配则先改 CI 配置（并本地跑等价门禁），随本次一起提交/推送。不得以删/跳过测试或放宽阈值让 CI 通过。
+
+本项目检查清单：
+
+| 本次改动 | 要核对的 CI 配置 | 处理 |
+|---|---|---|
+| 新增/改名/删除 ctest 测试、改变测试总数 | README `**N/N**`、docs/01 `N/N 测试`、docs/11 `当前 N 项`、docs/07 B1–B16 行（`release_gate.ps1` 的 docs-gate 经 `tests/docs/check_counts.py` 校验） | 同步文档计数；本地 `release_gate.ps1` 确认 `counts:` 行通过 |
+| 新依赖 / 新运行时 DLL / 新 Python 模块 / 工具（如 clang-format、ccache、Qt6 组件、OpenSSL） | `tools/env/packages-ci.txt`（须 ⊆ `tools/env/packages.txt`，缺失的补进 packages.txt）、`.github/workflows/ci.yml` 的 prerequisites 步骤 | 更新包清单/前置验证；本地或 CI 验证安装后测试注册数不减少 |
+| 改 CMake preset / 编译器路径 / 需要新的 configure 参数 | `.github/workflows/ci.yml` 的 configure 4 个 pin 覆盖、`PRESET` 表达式、`CMakePresets.json` | 保持 ucrt64 编译器绝对路径；新参数在 workflow 显式传入 |
+| 改 `tools/ci/release_gate.ps1` 参数/输出/门禁语义、`tests/docs/check_counts.py` | `.github/workflows/ci.yml` 的 release gate 调用参数与步骤名/注释 | 同步 workflow 调用；本地跑 `tools/ci/release_gate.ps1 -Model deepseek` |
+| 新增/修改 CLI 命令、测试入口、需要环境变量的测试 | workflow prerequisites、`tests/**/CMakeLists.txt` 注册条件（如 `TARGET srsp_sidecar`）、Release 缓存 key 相关文件 | 确保 CI 上测试被注册并运行（总数不降） |
+| 只改文档/注释或行为不变的内部整理 | 通常匹配，无需改 workflow | 在提交说明/CHANGELOG 写 “CI 配置匹配” 结论 |
+
+提交前建议命令：`git diff --name-only` 对照上表 → 如有 CI 配置改动先跑 `tools/ci/release_gate.ps1 -Model deepseek` → 在 CHANGELOG / 提交说明 / 征询模板中写 `CI 配置匹配：<已匹配/已更新/不适用>`。
+无 CI 配置时如实写“无 CI 配置，检查不适用”。
 ## 11. 常见问题（排错手册）
 
 | 现象 | 原因 | 处理 |

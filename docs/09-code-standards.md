@@ -99,7 +99,8 @@ WorldPose P2 双跑等价 harness 的报告与容差（≤1e-9 或逐位）是 E
 1. 一次任务一个提交；多个不相关改动分开；
 2. 提交信息：`type(scope): summary` + 正文说明**为什么** + `Verification:` 行；
 3. 提交前必须：构建通过 + 相关测试通过 + `clang-format`；
-4. 提交与推送需用户同意；不得伪造验证结果。
+4. 提交与推送需用户同意；不得伪造验证结果；
+5. **提交/推送前必须核对 CI 配置与本次改动后的工程是否匹配**（`.github/workflows/*`、`tools/env/packages-ci.txt`、`CMakePresets.json`、`tools/ci/release_gate.ps1` 调用；新增/改名测试与计数、依赖、门禁参数、CLI/路径等）。**不匹配则先修改 CI 配置并验证**，随本次一起提交/推送；无 CI 配置或已暂停时在提交说明中写“不适用”。不得删测试/放宽阈值来通过 CI。
 
 ## 9. 禁止事项速查
 
