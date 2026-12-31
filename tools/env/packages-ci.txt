@@ -1,0 +1,37 @@
+# SRSP CI package set (MSYS2 UCRT64, GitHub windows-latest).
+# Subset of tools/env/packages.txt that is required to build and run the full
+# ctest suite. One package per line; '#' starts a comment.
+# Consumed by .github/workflows/ci.yml through pacman --needed.
+# NOTE: xxhash is intentionally listed here and must also be added to
+# tools/env/packages.txt (it is currently missing there; src/record is
+# silently disabled without it).
+
+# toolchain / build
+mingw-w64-ucrt-x86_64-gcc
+mingw-w64-ucrt-x86_64-cmake
+mingw-w64-ucrt-x86_64-ninja
+mingw-w64-ucrt-x86_64-ccache
+
+# core libraries (SRSP_ENV=ucrt64 gates model/record/dynamics on these)
+mingw-w64-ucrt-x86_64-nlohmann-json
+mingw-w64-ucrt-x86_64-tinyxml2
+mingw-w64-ucrt-x86_64-eigen3
+mingw-w64-ucrt-x86_64-xxhash
+mingw-w64-ucrt-x86_64-protobuf
+mingw-w64-ucrt-x86_64-grpc
+
+# studio / render / visual tests
+mingw-w64-ucrt-x86_64-qt6-base
+mingw-w64-ucrt-x86_64-qt6-shadertools
+mingw-w64-ucrt-x86_64-qt6-tools
+
+# tests and format gate
+mingw-w64-ucrt-x86_64-catch
+mingw-w64-ucrt-x86_64-clang-tools-extra
+
+# python: schema validation, docs YAML parsing, sidecar integration tests
+mingw-w64-ucrt-x86_64-python
+mingw-w64-ucrt-x86_64-python-jsonschema
+mingw-w64-ucrt-x86_64-python-yaml
+mingw-w64-ucrt-x86_64-python-grpcio
+mingw-w64-ucrt-x86_64-python-grpcio-tools

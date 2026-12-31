@@ -1,0 +1,124 @@
+# SRSP Windows CI (GitHub Actions).
+# Deploy as .github/workflows/ci.yml together with tools/env/packages-ci.txt.
+# Design: the CI is a remote runner for the LOCAL release gate, not a second
+# set of thresholds. Every push runs Debug; Release (with the performance
+# budgets) runs weekly and on manual dispatch.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: CMake preset to build and test
+        type: choice
+        options:
+          - win-ucrt64-debug
+          - win-ucrt64-release
+        default: win-ucrt64-debug
+  schedule:
+    # Mondays 08:30 China time (00:30 UTC): Release + performance budgets.
+    - cron: '30 0 * * 1'
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Builds live in <model>/Temp (AGENTS.md); the ci namespace is registered in
+  # ai-models.json and ignored by git, so nothing is committed from it.
+  SRSP_AI_MODEL: ci
+  CCACHE_DIR: ${{ github.workspace }}/ci/Temp/cache/ccache
+  # push/PR -> Debug; schedule -> Release; manual -> the selected preset.
+  PRESET: ${{ github.event_name == 'schedule' && 'win-ucrt64-release' || (inputs.preset || 'win-ucrt64-debug') }}
+
+jobs:
+  test:
+    name: windows / UCRT64 ${{ env.PRESET }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install MSYS2 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          # Do not inherit the runner's stale C:\msys64 (see 47e7117).
+          path-type: minimal
+
+      - name: install the pinned CI package set
+        run: |
+          set -e
+          packages=$(grep -vE '^\s*(#|$)' tools/env/packages-ci.txt)
+          pacman -S --needed --noconfirm --overwrite '*' $packages
+
+      - name: resolve toolchain paths and verify test prerequisites
+        run: |
+          set -e
+          # Absolute ucrt64 paths keep SRSP_ENV=ucrt64 (cmake/env.cmake matches
+          # the compiler path) and avoid the stale C:\msys64 on the image.
+          {
+            echo "SRSP_CC=$(cygpath -w "$(command -v gcc)")"
+            echo "SRSP_CXX=$(cygpath -w "$(command -v g++)")"
+            echo "SRSP_NINJA=$(cygpath -w "$(command -v ninja)")"
+            echo "SRSP_PYTHON=$(cygpath -w "$(command -v python)")"
+          } >> "$GITHUB_ENV"
+          gcc --version
+          clang-format --version   # format_check must not silently SKIP
+          python -c "import jsonschema, yaml, grpc"  # schema/docs/sidecar tests
+          ccache --version
+
+      - name: restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ci/Temp/cache/ccache
+          key: ucrt64-${{ env.PRESET }}-ccache-${{ hashFiles('CMakePresets.json', 'tools/env/packages-ci.txt') }}-${{ github.sha }}
+          restore-keys: |
+            ucrt64-${{ env.PRESET }}-ccache-${{ hashFiles('CMakePresets.json', 'tools/env/packages-ci.txt') }}-
+            ucrt64-${{ env.PRESET }}-ccache-
+
+      - name: configure
+        run: |
+          set -e
+          # The presets pin C:/msys64 for local reproducibility; override the
+          # four pinned paths with the setup-msys2 toolchain. Keep the preset's
+          # -ffp-contract=off (determinism) and ccache integration untouched.
+          cmake --preset "$PRESET" \
+            -DCMAKE_C_COMPILER="$SRSP_CC" \
+            -DCMAKE_CXX_COMPILER="$SRSP_CXX" \
+            -DCMAKE_MAKE_PROGRAM="$SRSP_NINJA" \
+            -DPython3_EXECUTABLE="$SRSP_PYTHON"
+
+      - name: build
+        run: cmake --build --preset "$PRESET" --parallel
+
+      - name: release gate (ctest, docs, format, readme count)
+        run: |
+          set -e
+          export SRSP_AI_MODEL=ci
+          # One gate locally and in CI: ctest (all fixtures are injected by
+          # tests/*/CMakeLists.txt), docs_check, format_check and the
+          # readme-vs-ctest count. Performance budgets stay SKIPPED in Debug
+          # and become active in the Release preset.
+          powershell.exe -NoProfile -ExecutionPolicy Bypass \
+            -File tools/ci/release_gate.ps1 \
+            -Model ci -Preset "$PRESET" -BenchPreset win-ucrt64-release
+
+      - name: upload test and benchmark logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ucrt64-${{ env.PRESET }}-test-logs
+          path: |
+            ci/Temp/build/${{ env.PRESET }}/Testing/Temporary/
+            ci/Temp/build/win-ucrt64-release/Testing/Temporary/
+          retention-days: 7

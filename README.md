@@ -236,7 +236,7 @@ ctest --preset linux-gcc-debug
 2. **健康事件入录制**：E1a 小切片（`World::on_event` 提交时派发 + `sim.health` MCAP channel）。
 3. **D1 收尾**：真实干净 VM（当前仅近似验证）、管理员 UAC 变体；签名/SBOM 待 B8。
 4. **B1 余项**：常驻 supervisor（重试/退避/心跳已有）；B6 ABA、B7 Data Bus、B8 签名按 `docs/07 §18` 触发条件。
-5. **CI / 跨平台暂停**：GitHub Actions CI 全部取消（2026-12-29，`ci.yml` 已移除）；Linux/MSVC 验证暂停，恢复时再排期。
+5. **CI（Windows UCRT64，Kimi 方案）**：`.github/workflows/ci.yml` + `tools/env/packages-ci.txt`；push/PR 跑 Debug release_gate，每周一/手动可跑 Release 性能门；Linux/MSVC 仍暂停。
 6. **Web 显示端（扩展，网关门控）**：`apps/gateway` 会话与数据接口、`web/` 浏览器视口、参数表单与插件管理（见 [13](docs/13-web-gateway.md)、`docs/07` B13–B16）。**触发条件（未达成前不启动 W10–W15）：≥2 个并发外部用户，或每周 ≥3 次远程运行，或用户明确要求演示。**
 
 ---

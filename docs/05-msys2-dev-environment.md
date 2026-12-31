@@ -457,13 +457,25 @@ cmake --install deepseek/Temp/build/win-ucrt64-release --prefix dist/srsp-1.0.0-
 
 ---
 
-## 10. CI
+## 10. CI（Kimi Windows CI 方案，2026-12-31 恢复）
 
-**2026-12-29 起 CI 全部取消**（用户要求）：仓库不再包含 `.github/workflows/ci.yml`，push / PR / `workflow_dispatch` 都不再触发 GitHub Actions。
+工作流：`.github/workflows/ci.yml`，包清单：`tools/env/packages-ci.txt`（20 包，⊆ `tools/env/packages.txt`）。
 
-- 本地验证入口：`pwsh -File tools/ci/release_gate.ps1`（Debug ctest + docs/format + Release 基准）或 `ctest --preset win-ucrt64-debug --output-on-failure`；
-- 历史：2026-10-24 起有 `windows-ucrt64` 与 `docs` job；2026-12-29 先暂停 Linux CI（`docs` 改 Windows runner），随后按用户要求取消全部 CI；
-- 恢复：需要时重新添加 workflow；当前不做 CI 验证，所有验证以本地实测为准。
+| 维度 | 内容 |
+|---|---|
+| 触发 | `push(main)` / `pull_request` → Debug；`schedule`（每周一 00:30 UTC，北京时间 08:30）→ Release + 性能预算；`workflow_dispatch` 可选 Debug/Release |
+| 并发 | `concurrency: ci-${{ github.ref }}`，同分支取消旧 run；`permissions: contents: read` |
+| Job | 单 job `test`：checkout → setup-msys2（`path-type: minimal`，不继承 runner 残留的 C:\\msys64）→ `packages-ci.txt` 安装 → 解析 `SRSP_CC/SRSP_CXX/SRSP_NINJA/SRSP_PYTHON` 并验证 clang-format/jsonschema/yaml/grpc/ccache → ccache 缓存 → configure（覆盖 4 个 pin）→ build → `release_gate.ps1 -Model ci -Preset $PRESET -BenchPreset win-ucrt64-release` → 失败上传 Testing/Temporary |
+| 门禁语义 | 与本地 `tools/ci/release_gate.ps1` 完全同一套阈值（ctest、docs_check、format_check、README/ctest 计数；Release preset 时启用性能门，Debug 时性能门如实 SKIP） |
+
+要点：
+
+- **CI 不再维护第二套阈值**：直接调用 `release_gate.ps1 -Model ci`；ctest fixtures 由 tests 的 CMake 注入，无需手工导出环境变量；
+- 编译器必须是含 `ucrt64` 的绝对路径（`cmake/env.cmake` 据此启用 model/record/dynamics），故 workflow 用 `cygpath -w $(command -v g++)` 注入而不是写死本地路径；
+- `packages-ci.txt` 必须显式包含 Qt6（base/shadertools/tools）、clang-tools-extra、python-yaml/jsonschema/grpcio(-tools)、xxhash，否则会出现 Studio 不建、format_check 静默 SKIP 或测试数减少；
+- 本地等价命令：`cmake --preset win-ucrt64-debug && cmake --build --preset win-ucrt64-debug && ctest --preset win-ucrt64-debug --output-on-failure`；
+- 历史：2026-12-29 曾先暂停 Linux CI 后取消全部 CI；2026-12-31 按 Kimi CI 方案恢复 Windows-only CI；
+- 未验证项以实际 GitHub run 为准（本地无法模拟 runner 的包安装）。
 
 ---
 

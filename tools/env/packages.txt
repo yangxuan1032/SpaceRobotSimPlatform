@@ -6,6 +6,7 @@
 base-devel
 git
 mingw-w64-ucrt-x86_64-toolchain
+mingw-w64-ucrt-x86_64-gcc
 mingw-w64-ucrt-x86_64-cmake
 mingw-w64-ucrt-x86_64-ninja
 mingw-w64-ucrt-x86_64-ccache
@@ -22,6 +23,7 @@ mingw-w64-ucrt-x86_64-eigen3
 mingw-w64-ucrt-x86_64-boost
 mingw-w64-ucrt-x86_64-protobuf
 mingw-w64-ucrt-x86_64-grpc
+mingw-w64-ucrt-x86_64-xxhash
 mingw-w64-ucrt-x86_64-arrow
 mingw-w64-ucrt-x86_64-zstd
 mingw-w64-ucrt-x86_64-lz4
@@ -36,6 +38,7 @@ mingw-w64-ucrt-x86_64-fmt
 
 # --- gui / rendering -------------------------------------------------------
 mingw-w64-ucrt-x86_64-qt6-base
+mingw-w64-ucrt-x86_64-qt6-shadertools
 mingw-w64-ucrt-x86_64-qt6-declarative
 mingw-w64-ucrt-x86_64-qt6-svg
 mingw-w64-ucrt-x86_64-qt6-tools
@@ -65,6 +68,10 @@ mingw-w64-ucrt-x86_64-qhull
 
 # --- python (sidecar development) -----------------------------------------
 mingw-w64-ucrt-x86_64-python
+mingw-w64-ucrt-x86_64-python-jsonschema
+mingw-w64-ucrt-x86_64-python-yaml
+mingw-w64-ucrt-x86_64-python-grpcio
+mingw-w64-ucrt-x86_64-python-grpcio-tools
 mingw-w64-ucrt-x86_64-python-numpy
 mingw-w64-ucrt-x86_64-pybind11
 mingw-w64-ucrt-x86_64-python-pip
