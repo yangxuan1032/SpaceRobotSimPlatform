@@ -477,6 +477,32 @@ cmake --install deepseek/Temp/build/win-ucrt64-release --prefix dist/srsp-1.0.0-
 - 历史：2026-12-29 曾先暂停 Linux CI 后取消全部 CI；2026-12-31 按 Kimi CI 方案恢复 Windows-only CI；
 - 未验证项以实际 GitHub run 为准（本地无法模拟 runner 的包安装）。
 
+### 10.1 已通过验证的配置规则（2026-12-31，run `52968398082` @ `5e387cf`）
+
+结果：GitHub Actions workflow `ci` 的 `windows / UCRT64` job **success**，9 个 step 全绿（12:55:16Z → 13:01:49Z，约 6.5 分钟，ccache 冷缓存首次运行；缓存已保存）。修改 workflow 时必须保持以下实测约束：
+
+1. **单一依赖源**：包清单只在 `tools/env/packages-ci.txt`（20 包，必须 ⊆ `tools/env/packages.txt`）；安装步骤读取非注释行并 `pacman -S --needed --noconfirm --overwrite '*' $packages`。缺任何包会造成静默降级：Qt6 缺失 → Studio 不建、studio 测试缺失；`clang-tools-extra` 缺失 → `format_check` 静默 SKIP；`python-jsonschema` 缺失 → schema 测试不注册、测试数下降；`python-grpcio` 缺失 → sidecar 测试不注册。
+2. **MSYS2 隔离**：`msys2/setup-msys2@v2` 用 `msystem: UCRT64`、`update: true`、`path-type: minimal`，不继承 runner 残留的 `C:\msys64`。
+3. **显式工具链路径**：用 `cygpath -w "$(command -v gcc/g++/ninja/python)"` 写 `GITHUB_ENV` 的 `SRSP_CC/SRSP_CXX/SRSP_NINJA/SRSP_PYTHON`；configure 只覆盖四个 pin：`-DCMAKE_C_COMPILER="$SRSP_CC"`、`-DCMAKE_CXX_COMPILER="$SRSP_CXX"`、`-DCMAKE_MAKE_PROGRAM="$SRSP_NINJA"`、`-DPython3_EXECUTABLE="$SRSP_PYTHON"`。**不要**覆盖 `CMAKE_CXX_FLAGS`（保留 preset 的 `-ffp-contract=off` 与 ccache）；编译器路径必须含 `ucrt64`（`cmake/env.cmake` 据此设 `SRSP_ENV=ucrt64` 并启用 model/record/dynamics）。
+4. **前置验证（缺一不可）**：`gcc --version`、`clang-format --version`（否则 format_check 静默 SKIP）、`python -c "import jsonschema, yaml, grpc"`、`ccache --version`；任何项失败必须让 job 失败。
+5. **复用本地门禁、不设第二套阈值**：调用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/ci/release_gate.ps1 -Model ci -Preset "$PRESET" -BenchPreset win-ucrt64-release`。Debug：ctest + docs_check + format_check + docs-gate 计数（README/docs/01/docs/11 与 ctest 总数一致、docs/07 B1–B16 完整；本次实测 `counts: ctest=110 readme=110 docs01=110 docs11=110 B_rows=16`），性能门 SKIP（日志 `performance gates SKIPPED: no release build.`）；Release preset：性能门生效。实测成功关键行：`-- SRSP environment: ucrt64 (dependencies available: ON)`、`-- ccache enabled: D:/a/_temp/msys64/ucrt64/bin/ccache.exe`、`release gate PASSED`。
+6. **触发与 PRESET 表达式**：`push(main)` / `pull_request` → Debug；`schedule`（`30 0 * * 1`，北京时间周一 08:30）→ `win-ucrt64-release`；`workflow_dispatch` 的 choice 可选 Debug/Release。顶层 `env.PRESET` 写成 `${{ github.event_name == 'schedule' && 'win-ucrt64-release' || (github.event.inputs.preset || 'win-ucrt64-debug') }}`；job `name` 用静态字符串（见 10.2）。
+7. **并发与权限**：`concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }`；`permissions: contents: read`；无 secrets。
+8. **ccache 缓存**：`actions/cache@v4` 缓存 `ci/Temp/cache/ccache`；key `ucrt64-${{ env.PRESET }}-ccache-${{ hashFiles('CMakePresets.json', 'tools/env/packages-ci.txt') }}-${{ github.sha }}`，restore-keys 两级回退（prefix + `-`、再 `-`）。首次冷缓存未命中→成功保存缓存；**二次命中提速尚未实测，不得宣称已提速**。
+9. **失败诊断**：`if: failure()` 时 `actions/upload-artifact@v4` 上传 `ci/Temp/build/${{ env.PRESET }}/Testing/Temporary/` 与 `ci/Temp/build/win-ucrt64-release/Testing/Temporary/`（retention 7 天）；前置步骤逐项打印 gcc/clang-format/ccache 版本。
+10. **构建与范围**：`cmake --build --preset "$PRESET" --parallel`；ctest fixtures 由 tests 的 CMakeLists 注入，无需手工导出环境变量。workflow 仅 `windows-latest`（Linux/MSVC 暂停）。
+
+`packages-ci.txt` 的 20 包（按用途）：toolchain `gcc cmake ninja ccache`；core `nlohmann-json tinyxml2 eigen3 xxhash protobuf grpc`；render/studio `qt6-base qt6-shadertools qt6-tools`；tests `catch clang-tools-extra`；python `python python-jsonschema python-yaml python-grpcio python-grpcio-tools`。全部以 `mingw-w64-ucrt-x86_64-` 前缀书写。
+
+### 10.2 已知 workflow 校验/运行坑（2026-12-31 实测）
+
+- **PyYAML 通过 ≠ GitHub 接受**：PyYAML 只能证明 YAML 语法，不校验 GitHub 表达式上下文。改动 workflow 后要看首个 run 是否真的创建了 job；首次 run `52968036095` 0 秒失败、0 job、run 名显示文件路径即为 workflow 校验失败。
+- **不要在 `jobs.<id>.name` 用 `env` 上下文**：`name: windows / UCRT64 ${{ env.PRESET }}` 会让 workflow 校验失败；本次改为静态 `name: windows / UCRT64`。
+- **顶层 env 优先用 `github.event.inputs.preset`** 而不是 `inputs.preset`：本 workflow 含 push/schedule 触发；用 `github.event.inputs.preset || 'win-ucrt64-debug'` 取手动输入，避免 inputs 上下文在非 dispatch 事件下的可用性差异（本次一并修正）。
+- **runner 残留前缀**：GitHub windows-latest 镜像有旧的 `C:\msys64`；不要从固定路径找 Qt/objdump/windeployqt，也不要依赖 PATH 顺序猜 MSYS2 前缀。CI 用 `path-type: minimal` + configure 的显式 `-D` 覆盖；本地打包脚本按 `CMAKE_CXX_COMPILER` 的目录传 `-MsysBin`。
+- 历史：2026-12-29 曾取消全部 CI；2026-12-31 按 Kimi 的 Windows CI 方案恢复（`.github/workflows/ci.yml` + `tools/env/packages-ci.txt`）。
+- **E5 docs-gate（2026-12-31）**：release_gate 的计数门还会运行 	ests/docs/check_counts.py <ctest 总数>，校验 README 全部 **N/N**、docs/01 N/N 测试、docs/11 当前 N 项 标题一致，以及 docs/07 B1–B16 行完整；任何不符 exit 1。
+
 ---
 
 ## 11. 常见问题（排错手册）

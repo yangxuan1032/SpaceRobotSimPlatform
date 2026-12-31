@@ -132,6 +132,25 @@ signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ^
 - 时间戳必须；EV 证书可减少 SmartScreen 警告；
 - 插件包单独签名（见 §5）。
 
+
+### 3.5 D1 分级验证现状与检查单（2026-12-31）
+
+| 级别 | 内容 | 结果 |
+|---|---|---|
+| L-A | `integration.package_layout` + `integration.package_runtime`（PATH 限 System32；CLI/Studio 离屏冒烟）+ per-user 安装/卸载实测（157 文件，注册表清零） | ✅ 已做，**仅为近似干净**，不等于真实干净机 |
+| L-B | Windows Sandbox / 一次性容器 | ⛔ 当前不可做：`WindowsSandbox.exe` 缺失；无 Docker；WSL 无可用发行版。不得标为通过 |
+| L-C | 管理员（UAC）安装变体 | ⏳ 未做：当前会话非管理员；需交互桌面 UAC 由用户确认 |
+
+**L-C 人工检查单（交互桌面、管理员）**
+
+1. 由用户在 UAC 提示中确认，以管理员身份启动安装器（`srsp-installer-*.exe`，默认 per-machine 布局）。
+2. 确认 CLI 与 Studio 安装到管理员目标（`C:\\Program Files\\SRSP` 或向导所选路径），开始菜单项与卸载注册表项存在。
+3. 在新的 `cmd` 中运行 `srsp-cli version`；运行 `srsp-studio --snapshot <png> --renderer qt` 并确认产出 PNG。
+4. 通过应用/卸载器卸载；确认安装目录与 `HKCU/HKLM ...\\Uninstall\\...` 项已清除（用户配置按安装器策略保留）。
+5. 记录结果（通过/失败、安装路径、残留项、命令输出摘要）到 CHANGELOG 或 docs/06。
+
+未验证：真实干净 VM（需用户提供环境）、管理员变体（L-C）、代码签名/SBOM（B8 触发条件）。
+
 ---
 
 ## 4. Linux 打包
