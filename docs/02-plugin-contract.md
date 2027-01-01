@@ -285,6 +285,8 @@ core.<method>            平台保留：describe / configure / ping / checkpoint
 | `state(EphemerisRequest) → EphemerisState` | 指定参考系下位置/速度、光行时 |
 | `eclipse(EclipseRequest) → EclipseState` | 本影/半影因子、遮挡体 |
 
+> **实现状态（2027-01-01，B-1）**：可选 in-proc 插件 `org.srsp.env.spice` 已实现 `core.describe`、`core.ping`、`ephemeris.bodies`、`ephemeris.state`（请求含 target/observer/frame/abcorr/et，返回 SI 的 position_m/velocity_m_s/light_time_s）；`ephemeris.eclipse` 显式返回 `SRSP_E_UNSUPPORTED`。构建：`-DSRSP_ENABLE_SPICE_PLUGIN=ON -DSRSP_CSPICE_SOURCE_DIR=<NAIF N0067 源码>`（默认 OFF；CSPICE/内核不入库）。B-2 已加 `World::set_ephemeris_provider` 可选外部星历回调（World 每步对 SUN/EARTH/MOON 调用 provider，core 不依赖插件/CSPICE），host 自测已通过插件 provider 驱动 World 10 s；CLI `world` 已支持 `--spice-manifest <plugin.json>`、`--spice-kernels <lsk;spk>`、`--spice-et0 S`、`--spice-observer <id>`、`--spice-frame <frame>`、`--spice-abcorr <mode>`（默认 observer=EARTH、frame=J2000、abcorr=NONE、et0=0）。Studio 已加 SPICE 面板（manifest/kernels/et0/observer/Use SPICE/Load Apply + 状态标签），并提供程序化 `enable_spice/disable_spice/spice_status`；环境变量 `SRSP_SPICE_MANIFEST`、`SRSP_SPICE_KERNELS`（或 `SRSP_SPICE_LSK`+`SRSP_SPICE_SPK`）、`SRSP_SPICE_ET0`、`SRSP_SPICE_OBSERVER` 可预填并在启动时启用。eclipse 仍属后续。
+
 #### `srsp.render/renderer@1`
 
 | 方法 | 语义 |

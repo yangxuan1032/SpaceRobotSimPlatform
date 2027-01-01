@@ -215,5 +215,10 @@ core ← bridge ← apps
 | 健康事件录制（sim.health，E1a） | integration.cli_world_health_record、integration.cli_world_health_inspect、unit.world |
 | WorldPose 局部平移模式（W4-P2） | unit.assembly_dynamics（rk4/semi 双跑等价 harness）、unit.world（kPoint 视图） |
 | 常驻 supervisor（E4/B1） | integration.cli_supervise_restart（强杀后 recovered_ms=199，checks=6 restarts=1 OK） |
-| docs-gate（E5） | elease_gate.ps1 → 	ests/docs/check_counts.py（README/docs/01/docs/11 计数一致 + B 清单 16 行） |
+| docs-gate（E5） | 
+elease_gate.ps1 → 	ests/docs/check_counts.py（README/docs/01/docs/11 计数一致 + B 清单 16 行） |
 | Studio WorldPose 迁移（W4） | integration.studio_selftest、integration.studio_ui、integration.studio_ui_rhi |
+| SPICE 环境插件 B-1（可选，默认 OFF） | `srsp_env_spice_host` 手动自测（不注册 ctest，保持 110）：manifest load、init kernels、describe/ping/bodies/state、坏内核/未知 target/eclipse unsupported |
+| World 外部星历 provider（B-2） | `unit.world`（provider 覆盖/失败无提交）、`srsp_env_spice_host` 手动自测（插件 provider 驱动 World 10 s）、CLI `world --spice-*` 手动集成（可选插件 manifest，默认构建无需 CSPICE） |
+| Studio SPICE UI（B-2） | `integration.studio_ui`（默认无 SPICE 仍通过）；带 `SRSP_SPICE_MANIFEST` 的 `--selftest-ui` 手动验证 `PASS: SPICE provider active ... calls=30` |
+| Studio 自动 demo（交互） | `integration.studio_ui`/`studio_ui_rhi`（含 `demo run 200 ms completed` 断言）；手动运行见 [14-studio-demo-runbook](14-studio-demo-runbook.md) |
