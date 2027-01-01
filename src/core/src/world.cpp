@@ -169,6 +169,14 @@ void World::set_environment(const EnvironmentSpec& spec) {
   celestial_set_ = {true, true, true};
 }
 
+void World::set_ephemeris_provider(EphemerisProvider provider) {
+  ephemeris_provider_ = std::move(provider);
+}
+
+void World::clear_ephemeris_provider() {
+  ephemeris_provider_ = nullptr;
+}
+
 void World::set_mover(EntityMover mover) {
   global_mover_ = std::move(mover);
 }
@@ -276,6 +284,43 @@ bool World::step(double dt, std::string* error) {
     return false;
   }
 
+  // Resolve the optional external ephemeris once per step. The provider sees
+  // the simulation time of the step start; all RK4 stages use the same body
+  // positions (Kepler sampling also uses time_s_ for every stage).
+  std::optional<EnvironmentSpec> step_environment;
+  const EnvironmentSpec* active_environment = nullptr;
+  if (environment_.has_value()) {
+    step_environment = *environment_;
+    if (ephemeris_provider_) {
+      static constexpr const char* kBodyNames[3] = {"SUN", "EARTH", "MOON"};
+      CelestialBody* bodies[3] = {&step_environment->sun, &step_environment->earth,
+                                  &step_environment->moon};
+      for (int body = 0; body < 3; ++body) {
+        EphemerisBodyState body_state;
+        std::string provider_error;
+        if (!ephemeris_provider_(kBodyNames[body], time_s_, &body_state, &provider_error)) {
+          if (error != nullptr) {
+            *error = std::string("ephemeris provider failed for ") + kBodyNames[body] + ": " +
+                     provider_error;
+          }
+          return false;
+        }
+        for (double value : body_state.position_m) {
+          if (!std::isfinite(value)) {
+            if (error != nullptr) {
+              *error = std::string("ephemeris provider returned a non-finite position for ") +
+                       kBodyNames[body];
+            }
+            return false;
+          }
+        }
+        bodies[body]->position_m = body_state.position_m;
+        bodies[body]->ephemeris = CelestialBody::EphemerisKind::kFixed;
+      }
+    }
+    active_environment = &*step_environment;
+  }
+
   // Build the next state without touching the committed one.
   step_events_.clear();
   std::vector<WorldEntity> next = entities_;
@@ -346,8 +391,9 @@ bool World::step(double dt, std::string* error) {
     }
     if (mover != nullptr) {
       Vec3 gravity{};
-      if (environment_.has_value()) {
-        gravity = evaluate_environment(*environment_, entity.position_m, time_s_).gravity_m_s2;
+      if (active_environment != nullptr) {
+        gravity =
+            evaluate_environment(*active_environment, entity.position_m, time_s_).gravity_m_s2;
       }
       std::string mover_error;
       if (!(*mover)(&entity, dt, gravity, &mover_error)) {
@@ -356,7 +402,7 @@ bool World::step(double dt, std::string* error) {
         }
         return false;
       }
-    } else if (!environment_.has_value()) {
+    } else if (active_environment == nullptr) {
       const double thrust_acceleration = entity.thrust_n / entity.mass_kg;
       for (int axis = 0; axis < 3; ++axis) {
         const auto index = static_cast<std::size_t>(axis);
@@ -366,7 +412,7 @@ bool World::step(double dt, std::string* error) {
     } else {
       // RK4 on (position, velocity): gravity, thrust, solar pressure and drag
       // are all sampled at the four stages.
-      const EnvironmentSpec& spec = *environment_;
+      const EnvironmentSpec& spec = *active_environment;
       const auto acceleration_at = [&](const std::array<double, 3>& p,
                                        const std::array<double, 3>& v) {
         const EnvironmentSample sample = evaluate_environment(spec, p, time_s_);

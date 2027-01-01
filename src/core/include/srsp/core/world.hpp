@@ -192,6 +192,35 @@ class World {
    */
   void set_environment(const EnvironmentSpec& spec);
 
+  /** @brief World-frame ephemeris state of one celestial body (SI units). */
+  struct EphemerisBodyState {
+    std::array<double, 3> position_m{};    ///< Inertial position, metres.
+    std::array<double, 3> velocity_m_s{};  ///< Inertial velocity, m/s.
+  };
+
+  /**
+   * @brief Optional external ephemeris provider (for example an env plugin host).
+   *
+   * The provider is called once per successful precondition check at the start
+   * of each step for "SUN", "EARTH" and "MOON" with the current simulation
+   * time. Returned positions override the EnvironmentSpec body positions for
+   * that step. Returning false aborts the step before any commit. Without a
+   * provider the Fixed/Kepler environment path is unchanged.
+   */
+  using EphemerisProvider = std::function<bool(const std::string& body, double time_s,
+                                               EphemerisBodyState* state, std::string* error)>;
+
+  /** @brief Installs the optional external ephemeris provider (empty clears it). */
+  void set_ephemeris_provider(EphemerisProvider provider);
+
+  /** @brief Removes the external ephemeris provider; Fixed/Kepler remains. */
+  void clear_ephemeris_provider();
+
+  /** @brief True when an external ephemeris provider is installed. */
+  [[nodiscard]] bool has_ephemeris_provider() const noexcept {
+    return static_cast<bool>(ephemeris_provider_);
+  }
+
   /**
    * @brief Clears entities and commands and restarts the step counter.
    *
@@ -240,11 +269,11 @@ class World {
   std::function<void(const SnapshotId&, const std::vector<WorldEntity>&)> on_commit;
 
   /**
- * @brief Receives health transitions after a successful step commit.
- *
- * Dispatched once
+   * @brief Receives health transitions after a successful step commit.
+   *
+   * Dispatched once
    * per accumulated event, after on_commit; failed steps emit nothing.
- */
+   */
   std::function<void(const WorldEvent&)> on_event;
 
   /** @brief Bytes per entity in the encoded snapshot. */
@@ -274,6 +303,7 @@ class World {
   std::vector<WorldEntity> entities_;
   std::vector<WorldCommand> pending_;
   std::optional<EnvironmentSpec> environment_;
+  EphemerisProvider ephemeris_provider_;
   std::array<bool, 3> celestial_set_{};
   EntityMover global_mover_;
   std::map<std::string, EntityMover> movers_;

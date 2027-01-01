@@ -1,0 +1,33 @@
+{
+  "$schema": "../../api/schema/plugin-manifest.schema.json",
+  "schema": "srsp.plugin/1",
+  "id": "org.srsp.env.spice",
+  "name": "SPICE Ephemeris",
+  "version": "0.1.0",
+  "api": "1.0",
+  "kind": ["environment"],
+  "description": "NAIF CSPICE ephemeris environment plugin. B-1 provides ephemeris.bodies and ephemeris.state; eclipse is deferred.",
+  "vendor": {
+    "name": "SRSP Team",
+    "contact": "dev@example.org"
+  },
+  "license": "NASA NAIF SPICE RULES",
+  "transport": {
+    "type": "inproc",
+    "library": {
+      "windows-x86_64": "bin/srsp_env_spice.dll",
+      "linux-x86_64": "bin/srsp_env_spice.so"
+    },
+    "symbol": "srsp_plugin_query"
+  },
+  "capabilities": [
+    {
+      "name": "srsp.env/ephemeris",
+      "version": "1.0",
+      "alias": "ephemeris"
+    }
+  ],
+  "requires": [],
+  "platforms": ["windows-x86_64"],
+  "permissions": ["log"]
+}

@@ -11,6 +11,7 @@
  * SRSP_E_UNSUPPORTED without pretending to work.
  */
 #include <srsp/bridge/transport.hpp>
+#include <srsp/core/plugin_host.hpp>
 #include <srsp/core/trust.hpp>
 #include <srsp/core/world.hpp>
 #include <srsp/core_api.h>
@@ -52,6 +53,7 @@
 
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <random>
@@ -82,7 +84,8 @@ void print_usage() {
       "  srsp-cli plugin install <pkg> [--allow-unsigned] [--public-key <file>]\n"
       "  srsp-cli plugin list|rollback|enable <id> <version> [--install-root <dir>]\n"
       "  srsp-cli world [--steps N] [--dt S] [--record <mcap>] [--wheel-torque N] "
-      "[--wheel-max-momentum N]\n"
+      "[--wheel-max-momentum N] [--spice-manifest <plugin.json> --spice-kernels <lsk;spk>] "
+      "[--spice-et0 S] [--spice-observer <id>] [--spice-frame <frame>] [--spice-abcorr <mode>]\n"
       "  srsp-cli soak --plugin <path> [--minutes N] [--sleep-ms N] [--workload ping|step|record] "
       "[--integrator rk4|semi] "
       "[--model <srm>]\n"
@@ -874,6 +877,50 @@ int run_component_validate(const std::vector<std::string>& args) {
   return 0;
 }
 
+namespace {
+
+srsp_status SRSP_CALL cli_spice_alloc(void* /*user*/, uint64_t size, uint64_t /*alignment*/,
+                                      void** out) {
+  if (out == nullptr) {
+    return SRSP_E_INVALID_ARGUMENT;
+  }
+  *out = std::malloc(static_cast<size_t>(size == 0 ? 1 : size));
+  return *out != nullptr ? SRSP_OK : SRSP_E_OUT_OF_MEMORY;
+}
+
+void SRSP_CALL cli_spice_free(void* /*user*/, void* pointer) {
+  std::free(pointer);
+}
+
+srsp_host_v1 cli_spice_services() {
+  srsp_host_v1 services{};
+  services.struct_size = sizeof(srsp_host_v1);
+  services.alloc = cli_spice_alloc;
+  services.free = cli_spice_free;
+  return services;
+}
+
+std::vector<std::string> split_semicolon_list(const std::string& text) {
+  std::vector<std::string> values;
+  std::string current;
+  for (const char character : text) {
+    if (character == ';') {
+      if (!current.empty()) {
+        values.push_back(current);
+      }
+      current.clear();
+    } else {
+      current.push_back(character);
+    }
+  }
+  if (!current.empty()) {
+    values.push_back(current);
+  }
+  return values;
+}
+
+}  // namespace
+
 /// W3.5: steps a two-entity world, notifies the subscriber and optionally records.
 int run_world(const std::vector<std::string>& args) {
   int steps = 100;
@@ -886,6 +933,12 @@ int run_world(const std::vector<std::string>& args) {
   bool absolute_translation = false;
   double wheel_torque = 0.0;
   double wheel_max_momentum = 0.0;
+  std::string spice_manifest;
+  std::string spice_kernels_text;
+  double spice_et0 = 0.0;
+  std::string spice_observer = "EARTH";
+  std::string spice_frame = "J2000";
+  std::string spice_abcorr = "NONE";
   for (std::size_t i = 2; i + 1 < args.size(); ++i) {
     if (args[i] == "--absolute-translation") {
       absolute_translation = true;
@@ -907,6 +960,18 @@ int run_world(const std::vector<std::string>& args) {
       wheel_torque = std::atof(args[i + 1].c_str());
     } else if (args[i] == "--wheel-max-momentum") {
       wheel_max_momentum = std::atof(args[i + 1].c_str());
+    } else if (args[i] == "--spice-manifest") {
+      spice_manifest = args[i + 1];
+    } else if (args[i] == "--spice-kernels") {
+      spice_kernels_text = args[i + 1];
+    } else if (args[i] == "--spice-et0") {
+      spice_et0 = std::atof(args[i + 1].c_str());
+    } else if (args[i] == "--spice-observer") {
+      spice_observer = args[i + 1];
+    } else if (args[i] == "--spice-frame") {
+      spice_frame = args[i + 1];
+    } else if (args[i] == "--spice-abcorr") {
+      spice_abcorr = args[i + 1];
     }
   }
   if (steps <= 0) {
@@ -957,6 +1022,99 @@ int run_world(const std::vector<std::string>& args) {
     if (body != nullptr) {
       celestial_id = body->id;
     }
+  }
+
+  std::unique_ptr<srsp::core::PluginHost> spice_host;
+  if (!spice_manifest.empty()) {
+    const std::vector<std::string> kernels = split_semicolon_list(spice_kernels_text);
+    if (kernels.empty()) {
+      std::fputs("error: --spice-manifest requires --spice-kernels <lsk;spk>\n", stderr);
+      return kExitFailure;
+    }
+    spice_host = std::make_unique<srsp::core::PluginHost>(cli_spice_services());
+    srsp_error plugin_error{};
+    if (spice_host->load_with_manifest(spice_manifest, &plugin_error) != SRSP_OK) {
+      std::fprintf(stderr, "error: cannot load SPICE plugin '%s': %s\n", spice_manifest.c_str(),
+                   plugin_error.message != nullptr ? plugin_error.message : "unknown");
+      spice_host.reset();
+      return kExitFailure;
+    }
+    const nlohmann::json plugin_config{{"kernels", kernels}};
+    std::string config_text = plugin_config.dump();
+    const srsp_str config{config_text.data(), config_text.size()};
+    if (spice_host->init(config, &plugin_error) != SRSP_OK) {
+      std::fprintf(stderr, "error: cannot initialise SPICE kernels: %s\n",
+                   plugin_error.message != nullptr ? plugin_error.message : "unknown");
+      spice_host.reset();
+      return kExitFailure;
+    }
+    world.set_ephemeris_provider([&](const std::string& body, double time_s,
+                                     srsp::core::World::EphemerisBodyState* out,
+                                     std::string* provider_error) {
+      if (out == nullptr) {
+        if (provider_error != nullptr) {
+          *provider_error = "missing state output";
+        }
+        return false;
+      }
+      if (body == spice_observer) {
+        out->position_m = {};
+        out->velocity_m_s = {};
+        return true;
+      }
+      const nlohmann::json request{{"target", body},
+                                   {"observer", spice_observer},
+                                   {"frame", spice_frame},
+                                   {"abcorr", spice_abcorr},
+                                   {"et", spice_et0 + time_s}};
+      const std::string request_text = request.dump();
+      const std::string method = "ephemeris.state";
+      srsp_buffer response{};
+      srsp_error call_error{};
+      const srsp_status call_status = spice_host->call(
+          srsp_str{method.data(), method.size()},
+          srsp_bytes{reinterpret_cast<const uint8_t*>(request_text.data()), request_text.size()},
+          &response, &call_error);
+      std::string response_text;
+      if (response.data != nullptr) {
+        response_text.assign(reinterpret_cast<const char*>(response.data),
+                             static_cast<size_t>(response.size));
+        std::free(response.data);
+      }
+      if (call_status != SRSP_OK) {
+        if (provider_error != nullptr) {
+          *provider_error =
+              call_error.message != nullptr ? call_error.message : "SPICE plugin call failed";
+        }
+        return false;
+      }
+      try {
+        const nlohmann::json reply = nlohmann::json::parse(response_text);
+        if (!reply.contains("position_m") || !reply.contains("velocity_m_s") ||
+            !reply["position_m"].is_array() || reply["position_m"].size() != 3 ||
+            !reply["velocity_m_s"].is_array() || reply["velocity_m_s"].size() != 3) {
+          if (provider_error != nullptr) {
+            *provider_error = "SPICE plugin reply missing position_m/velocity_m_s";
+          }
+          return false;
+        }
+        for (int axis = 0; axis < 3; ++axis) {
+          out->position_m[static_cast<std::size_t>(axis)] =
+              reply["position_m"][static_cast<std::size_t>(axis)].get<double>();
+          out->velocity_m_s[static_cast<std::size_t>(axis)] =
+              reply["velocity_m_s"][static_cast<std::size_t>(axis)].get<double>();
+        }
+        return true;
+      } catch (const std::exception& exception) {
+        if (provider_error != nullptr) {
+          *provider_error = std::string("invalid SPICE plugin reply: ") + exception.what();
+        }
+        return false;
+      }
+    });
+    std::printf("spice manifest=%s kernels=%zu observer=%s frame=%s abcorr=%s et0=%.17g\n",
+                spice_manifest.c_str(), kernels.size(), spice_observer.c_str(), spice_frame.c_str(),
+                spice_abcorr.c_str(), spice_et0);
   }
 
   std::unique_ptr<srsp::dynamics::AssemblyDynamics> assembly;

@@ -7,6 +7,8 @@
 
 #include <cmath>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdio>
@@ -809,4 +811,125 @@ TEST_CASE("WorldPose view follows the point path", "[world][pose]") {
   }
   std::printf("kPoint WorldPose harness: max |norm(q)-1| = %.3e\n", max_quat_norm);
   CHECK(max_quat_norm < 1e-9);
+}
+TEST_CASE("an external ephemeris provider overrides body positions per step", "[world]") {
+  constexpr double mu = 3.986004418e14;
+  constexpr std::array<double, 3> sun_position{1.5e11, 0.0, 0.0};
+  constexpr std::array<double, 3> moon_position{3.8e8, 0.0, 0.0};
+
+  auto base_spec = []() {
+    srsp::core::EnvironmentSpec spec;
+    spec.earth.mu = 3.986004418e14;
+    spec.earth.radius_m = 6.371e6;
+    spec.sun.mu = 1.32712440018e20;
+    spec.sun.radius_m = 6.96e8;
+    spec.moon.mu = 4.9028e12;
+    spec.use_third_body = true;
+    return spec;
+  };
+
+  srsp::core::EnvironmentSpec reference_spec = base_spec();
+  reference_spec.sun.position_m = sun_position;
+  reference_spec.moon.position_m = moon_position;
+
+  World reference;
+  std::string error;
+  WorldEntity entity = make_entity("entity/probe", 7.0e6, 0.0);
+  entity.velocity_m_s = {0.0, 7500.0, 0.0};
+  REQUIRE(reference.add_entity(entity, &error));
+  reference.set_environment(reference_spec);
+  for (int step = 0; step < 5; ++step) {
+    REQUIRE(reference.step(10.0, &error));
+  }
+
+  World provided;
+  REQUIRE(provided.add_entity(entity, &error));
+  provided.set_environment(base_spec());
+  std::vector<std::string> names;
+  std::vector<double> times;
+  provided.set_ephemeris_provider([&](const std::string& body, double time_s,
+                                      World::EphemerisBodyState* state,
+                                      std::string* provider_error) {
+    names.push_back(body);
+    times.push_back(time_s);
+    if (state == nullptr) {
+      if (provider_error != nullptr) {
+        *provider_error = "missing state";
+      }
+      return false;
+    }
+    state->position_m =
+        body == "SUN" ? sun_position : (body == "MOON" ? moon_position : std::array<double, 3>{});
+    state->velocity_m_s = {0.0, 0.0, 0.0};
+    return true;
+  });
+  CHECK(provided.has_ephemeris_provider());
+  for (int step = 0; step < 5; ++step) {
+    REQUIRE(provided.step(10.0, &error));
+  }
+  REQUIRE(names.size() == 15);
+  CHECK(names[0] == "SUN");
+  CHECK(names[1] == "EARTH");
+  CHECK(names[2] == "MOON");
+  CHECK(times[0] == 0.0);
+  CHECK(times[3] == 10.0);
+  CHECK(times[12] == 40.0);
+
+  const auto* ref_after = reference.find("entity/probe");
+  const auto* got_after = provided.find("entity/probe");
+  REQUIRE(ref_after != nullptr);
+  REQUIRE(got_after != nullptr);
+  for (std::size_t axis = 0; axis < 3; ++axis) {
+    CHECK(std::abs(ref_after->position_m[axis] - got_after->position_m[axis]) <= 1e-9);
+    CHECK(std::abs(ref_after->velocity_m_s[axis] - got_after->velocity_m_s[axis]) <= 1e-9);
+  }
+  provided.clear_ephemeris_provider();
+  CHECK_FALSE(provided.has_ephemeris_provider());
+}
+
+TEST_CASE("a failing ephemeris provider aborts the step without a commit", "[world]") {
+  World world;
+  std::string error;
+  WorldEntity entity = make_entity("entity/probe", 7.0e6, 0.0);
+  REQUIRE(world.add_entity(entity, &error));
+  srsp::core::EnvironmentSpec spec;
+  spec.earth.mu = 3.986004418e14;
+  world.set_environment(spec);
+
+  int calls = 0;
+  world.set_ephemeris_provider([&](const std::string& body, double,
+                                   World::EphemerisBodyState* state, std::string* provider_error) {
+    ++calls;
+    if (body == "MOON") {
+      if (provider_error != nullptr) {
+        *provider_error = "no moon kernel";
+      }
+      return false;
+    }
+    state->position_m = {0.0, 0.0, 0.0};
+    state->velocity_m_s = {0.0, 0.0, 0.0};
+    return true;
+  });
+  CHECK_FALSE(world.step(0.01, &error));
+  CHECK(error.find("ephemeris provider failed for MOON") != std::string::npos);
+  CHECK(error.find("no moon kernel") != std::string::npos);
+  CHECK(calls == 3);
+  CHECK(world.latest_id().generation == 0u);
+  CHECK(world.step_index() == 0u);
+  CHECK(std::abs(world.find("entity/probe")->position_m[0] - 7.0e6) == 0.0);
+
+  world.set_ephemeris_provider(
+      [](const std::string&, double, World::EphemerisBodyState* state, std::string*) {
+        state->position_m = {std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0};
+        state->velocity_m_s = {0.0, 0.0, 0.0};
+        return true;
+      });
+  CHECK_FALSE(world.step(0.01, &error));
+  CHECK(error.find("non-finite position") != std::string::npos);
+  CHECK(world.latest_id().generation == 0u);
+
+  world.clear_ephemeris_provider();
+  REQUIRE(world.step(0.01, &error));
+  CHECK(world.latest_id().generation == 1u);
+  CHECK(calls == 3);
 }

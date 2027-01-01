@@ -35,6 +35,7 @@ option(SRSP_BUILD_EXAMPLES "Build the example plugins and host" ON)
 option(SRSP_BUILD_TESTS "Build the test suite" ON)
 option(SRSP_BUILD_BENCH "Build the benchmarks" ON)
 option(SRSP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(SRSP_ENABLE_SPICE_PLUGIN "Build optional org.srsp.env.spice plugin (needs SRSP_CSPICE_SOURCE_DIR)" OFF)
 
 enable_testing()
 
@@ -90,6 +91,10 @@ endif()
 
 if(SRSP_BUILD_EXAMPLES)
   add_subdirectory(examples/hello_plugin)
+endif()
+
+if(SRSP_ENABLE_SPICE_PLUGIN)
+  add_subdirectory(plugins/env_spice)
 endif()
 
 if(SRSP_BUILD_BENCH AND TARGET srsp_dynamics AND TARGET srsp_record)
