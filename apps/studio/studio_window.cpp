@@ -6,19 +6,27 @@
 
 #include <array>
 #include <cmath>
+#include <string>
+#include <vector>
 
 #include <QCheckBox>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
+#include <QProgressBar>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <cstdlib>
+#include <nlohmann/json.hpp>
 
 namespace srsp::studio {
 namespace {
@@ -88,6 +96,11 @@ class Viewport final : public QWidget {
     update();
   }
 
+  void set_overlay_text(QString text) {
+    overlay_ = std::move(text);
+    update();
+  }
+
  protected:
   void paintEvent(QPaintEvent*) override {
     QPainter painter(this);
@@ -103,13 +116,65 @@ class Viewport final : public QWidget {
         12, 20, QStringLiteral("scene bodies: %1").arg(static_cast<int>(scene_.bodies.size())));
     painter.drawText(12, 38,
                      QStringLiteral("backend: %1").arg(rhi_image_.isNull() ? "qt" : "rhi+overlay"));
+    if (!overlay_.isEmpty()) {
+      painter.drawText(12, 56, overlay_);
+    }
   }
 
  private:
   QtRenderer* renderer_ = nullptr;
   srsp::render::Scene scene_{};
   QImage rhi_image_{};
+  QString overlay_;
 };
+
+srsp_status SRSP_CALL studio_spice_alloc(void* /*user*/, uint64_t size, uint64_t /*alignment*/,
+                                         void** out) {
+  if (out == nullptr) {
+    return SRSP_E_INVALID_ARGUMENT;
+  }
+  *out = std::malloc(static_cast<size_t>(size == 0 ? 1 : size));
+  return *out != nullptr ? SRSP_OK : SRSP_E_OUT_OF_MEMORY;
+}
+
+void SRSP_CALL studio_spice_free(void* /*user*/, void* pointer) {
+  std::free(pointer);
+}
+
+void SRSP_CALL studio_spice_log(void* /*user*/, int32_t /*level*/, srsp_str /*message*/) {}
+
+srsp_host_v1 studio_spice_services() {
+  srsp_host_v1 services{};
+  services.struct_size = sizeof(srsp_host_v1);
+  services.alloc = studio_spice_alloc;
+  services.free = studio_spice_free;
+  services.log = studio_spice_log;
+  return services;
+}
+
+std::vector<std::string> split_kernel_list(const std::string& text) {
+  std::vector<std::string> kernels;
+  std::string current;
+  for (const char character : text) {
+    if (character == ';') {
+      if (!current.empty()) {
+        kernels.push_back(current);
+      }
+      current.clear();
+    } else if (character != '\r' && character != '\n') {
+      current.push_back(character);
+    }
+  }
+  if (!current.empty()) {
+    kernels.push_back(current);
+  }
+  return kernels;
+}
+
+std::string studio_env(const char* name, const std::string& fallback = {}) {
+  const char* value = std::getenv(name);
+  return value != nullptr ? std::string(value) : fallback;
+}
 
 }  // namespace
 
@@ -125,6 +190,21 @@ StudioWindow::StudioWindow(QtRenderer* renderer, const srsp::model::Model& model
   initialize_world();
   setWindowTitle(QStringLiteral("SRSP Studio"));
   build_panels();
+  const std::string spice_manifest_env = studio_env("SRSP_SPICE_MANIFEST");
+  if (!spice_manifest_env.empty()) {
+    std::vector<std::string> kernels = split_kernel_list(studio_env("SRSP_SPICE_KERNELS"));
+    if (kernels.empty()) {
+      const std::string lsk = studio_env("SRSP_SPICE_LSK");
+      const std::string spk = studio_env("SRSP_SPICE_SPK");
+      if (!lsk.empty() && !spk.empty()) {
+        kernels = {lsk, spk};
+      }
+    }
+    std::string error;
+    const double et0 = std::atof(studio_env("SRSP_SPICE_ET0", "0").c_str());
+    const std::string observer = studio_env("SRSP_SPICE_OBSERVER", "EARTH");
+    (void)enable_spice(spice_manifest_env, kernels, et0, observer, &error);
+  }
   update_scene();
   refresh_properties();
 }
@@ -196,6 +276,95 @@ void StudioWindow::build_panels() {
   timeline_layout->addWidget(reset_button);
   timeline_layout->addWidget(timeline_, 1);
   timeline_layout->addWidget(step_label_);
+  demo_button_ = new QPushButton(QStringLiteral("Run demo (5 s)"));
+  demo_progress_ = new QProgressBar();
+  demo_progress_->setRange(0, 100);
+  demo_progress_->setValue(0);
+  demo_progress_->setTextVisible(false);
+  demo_progress_->setMaximumWidth(160);
+  demo_label_ = new QLabel(QStringLiteral("demo: idle"));
+  timeline_layout->addWidget(demo_button_);
+  timeline_layout->addWidget(demo_progress_);
+  timeline_layout->addWidget(demo_label_);
+  connect(demo_button_, &QPushButton::clicked, this, [this] { start_demo_run(5000); });
+
+  auto* spice_panel = new QWidget();
+  auto* spice_layout = new QVBoxLayout(spice_panel);
+  spice_layout->setContentsMargins(4, 2, 4, 2);
+  spice_layout->addWidget(
+      new QLabel(QStringLiteral("SPICE ephemeris (optional plugin, default off)")));
+  auto* manifest_row = new QHBoxLayout();
+  manifest_row->addWidget(new QLabel(QStringLiteral("manifest")));
+  spice_manifest_edit_ = new QLineEdit();
+  spice_manifest_edit_->setPlaceholderText(
+      QStringLiteral("path/to/org.srsp.env.spice/plugin.json"));
+  manifest_row->addWidget(spice_manifest_edit_, 1);
+  auto* manifest_browse = new QPushButton(QStringLiteral("Browse..."));
+  manifest_row->addWidget(manifest_browse);
+  spice_layout->addLayout(manifest_row);
+  auto* kernels_row = new QHBoxLayout();
+  kernels_row->addWidget(new QLabel(QStringLiteral("kernels (lsk;spk)")));
+  spice_kernels_edit_ = new QLineEdit();
+  spice_kernels_edit_->setPlaceholderText(
+      QStringLiteral("path/latest_leapseconds.tls;path/de440s.bsp"));
+  kernels_row->addWidget(spice_kernels_edit_, 1);
+  auto* kernels_browse = new QPushButton(QStringLiteral("Browse..."));
+  kernels_row->addWidget(kernels_browse);
+  spice_layout->addLayout(kernels_row);
+  auto* controls_row = new QHBoxLayout();
+  controls_row->addWidget(new QLabel(QStringLiteral("et0 (TDB s)")));
+  spice_et0_edit_ = new QLineEdit(QStringLiteral("0"));
+  spice_et0_edit_->setMaximumWidth(120);
+  controls_row->addWidget(spice_et0_edit_);
+  controls_row->addWidget(new QLabel(QStringLiteral("observer")));
+  spice_observer_edit_ = new QLineEdit(QStringLiteral("EARTH"));
+  spice_observer_edit_->setMaximumWidth(90);
+  controls_row->addWidget(spice_observer_edit_);
+  spice_box_ = new QCheckBox(QStringLiteral("Use SPICE"));
+  controls_row->addWidget(spice_box_);
+  auto* spice_apply = new QPushButton(QStringLiteral("Load / Apply"));
+  controls_row->addWidget(spice_apply);
+  spice_label_ = new QLabel(QStringLiteral("SPICE: off"));
+  controls_row->addWidget(spice_label_, 1);
+  spice_layout->addLayout(controls_row);
+
+  spice_manifest_edit_->setText(QString::fromLocal8Bit(studio_env("SRSP_SPICE_MANIFEST").c_str()));
+  std::string kernels_env = studio_env("SRSP_SPICE_KERNELS");
+  if (kernels_env.empty()) {
+    const std::string lsk = studio_env("SRSP_SPICE_LSK");
+    const std::string spk = studio_env("SRSP_SPICE_SPK");
+    if (!lsk.empty() && !spk.empty()) {
+      kernels_env = lsk + ";" + spk;
+    }
+  }
+  spice_kernels_edit_->setText(QString::fromLocal8Bit(kernels_env.c_str()));
+  spice_et0_edit_->setText(QString::fromLocal8Bit(studio_env("SRSP_SPICE_ET0", "0").c_str()));
+  spice_observer_edit_->setText(
+      QString::fromLocal8Bit(studio_env("SRSP_SPICE_OBSERVER", "EARTH").c_str()));
+  connect(manifest_browse, &QPushButton::clicked, this, [this] {
+    const QString file =
+        QFileDialog::getOpenFileName(this, QStringLiteral("Select SPICE plugin manifest"), {},
+                                     QStringLiteral("plugin.json (*.json);;All files (*)"));
+    if (!file.isEmpty()) {
+      spice_manifest_edit_->setText(file);
+    }
+  });
+  connect(kernels_browse, &QPushButton::clicked, this, [this] {
+    const QStringList files = QFileDialog::getOpenFileNames(
+        this, QStringLiteral("Select SPICE kernels"), {},
+        QStringLiteral("SPICE kernels (*.tls *.bsp *.bpc *.tf *.tpc);;All files (*)"));
+    if (!files.isEmpty()) {
+      spice_kernels_edit_->setText(files.join(QLatin1Char(';')));
+    }
+  });
+  connect(spice_apply, &QPushButton::clicked, this, [this] { apply_spice_from_ui(); });
+  connect(spice_box_, &QCheckBox::toggled, this, [this](bool on) {
+    if (on) {
+      apply_spice_from_ui();
+    } else {
+      disable_spice();
+    }
+  });
 
   auto* splitter = new QSplitter(Qt::Horizontal);
   splitter->addWidget(tree_);
@@ -207,6 +376,7 @@ void StudioWindow::build_panels() {
   auto* central = new QWidget();
   auto* layout = new QVBoxLayout(central);
   layout->addWidget(splitter, 1);
+  layout->addWidget(spice_panel);
   layout->addWidget(timeline_panel);
   setCentralWidget(central);
 
@@ -218,6 +388,184 @@ void StudioWindow::reset_dynamics() {
   v_ = assembly_->v();
   tau_ = Eigen::VectorXd::Zero(assembly_->nv());
   pid_.reset();
+}
+
+bool StudioWindow::enable_spice(const std::string& manifest,
+                                const std::vector<std::string>& kernels, double et0,
+                                const std::string& observer, std::string* error) {
+  if (spice_enabled_) {
+    world_.clear_ephemeris_provider();
+  }
+  spice_host_.reset();
+  spice_enabled_ = false;
+  spice_provider_calls_ = 0;
+
+  const auto fail = [&](const std::string& message) {
+    spice_status_ = "SPICE: " + message;
+    if (error != nullptr) {
+      *error = message;
+    }
+    if (spice_label_ != nullptr) {
+      spice_label_->setText(QString::fromStdString(spice_status_));
+    }
+    if (spice_box_ != nullptr) {
+      QSignalBlocker blocker(spice_box_);
+      spice_box_->setChecked(false);
+    }
+    statusBar()->showMessage(QString::fromStdString(spice_status_));
+    return false;
+  };
+  if (manifest.empty()) {
+    return fail("manifest path is empty");
+  }
+  if (kernels.empty()) {
+    return fail("at least one kernel path is required");
+  }
+
+  spice_host_ = std::make_unique<srsp::core::PluginHost>(studio_spice_services());
+  srsp_error plugin_error{};
+  if (spice_host_->load_with_manifest(manifest, &plugin_error) != SRSP_OK) {
+    const std::string message = plugin_error.message != nullptr ? plugin_error.message : "unknown";
+    spice_host_.reset();
+    return fail("load failed: " + message);
+  }
+  const nlohmann::json config{{"kernels", kernels}};
+  const std::string config_text = config.dump();
+  const srsp_str config_str{config_text.data(), config_text.size()};
+  if (spice_host_->init(config_str, &plugin_error) != SRSP_OK) {
+    const std::string message = plugin_error.message != nullptr ? plugin_error.message : "unknown";
+    spice_host_.reset();
+    return fail("init failed: " + message);
+  }
+
+  spice_et0_ = et0;
+  spice_observer_ = observer.empty() ? "EARTH" : observer;
+  world_.set_ephemeris_provider([this](const std::string& body, double time_s,
+                                       srsp::core::World::EphemerisBodyState* out,
+                                       std::string* provider_error) {
+    if (out == nullptr) {
+      if (provider_error != nullptr) {
+        *provider_error = "missing state output";
+      }
+      return false;
+    }
+    ++spice_provider_calls_;
+    const auto set_status = [this](const char* prefix) {
+      spice_status_ =
+          std::string("SPICE: ") + prefix + " calls=" + std::to_string(spice_provider_calls_);
+    };
+    if (body == spice_observer_) {
+      out->position_m = {};
+      out->velocity_m_s = {};
+      set_status("active");
+      return true;
+    }
+    const nlohmann::json request{{"target", body},
+                                 {"observer", spice_observer_},
+                                 {"frame", "J2000"},
+                                 {"abcorr", "NONE"},
+                                 {"et", spice_et0_ + time_s}};
+    const std::string request_text = request.dump();
+    const std::string method = "ephemeris.state";
+    srsp_buffer response{};
+    srsp_error call_error{};
+    const srsp_status call_status = spice_host_->call(
+        srsp_str{method.data(), method.size()},
+        srsp_bytes{reinterpret_cast<const uint8_t*>(request_text.data()), request_text.size()},
+        &response, &call_error);
+    std::string response_text;
+    if (response.data != nullptr) {
+      response_text.assign(reinterpret_cast<const char*>(response.data),
+                           static_cast<size_t>(response.size));
+      std::free(response.data);
+    }
+    if (call_status != SRSP_OK) {
+      const std::string message =
+          call_error.message != nullptr ? call_error.message : "SPICE plugin call failed";
+      spice_status_ = "SPICE: error: " + message;
+      if (provider_error != nullptr) {
+        *provider_error = message;
+      }
+      return false;
+    }
+    try {
+      const nlohmann::json reply = nlohmann::json::parse(response_text);
+      if (!reply.contains("position_m") || !reply.contains("velocity_m_s") ||
+          !reply["position_m"].is_array() || reply["position_m"].size() != 3 ||
+          !reply["velocity_m_s"].is_array() || reply["velocity_m_s"].size() != 3) {
+        const std::string message = "SPICE plugin reply missing position_m/velocity_m_s";
+        spice_status_ = "SPICE: error: " + message;
+        if (provider_error != nullptr) {
+          *provider_error = message;
+        }
+        return false;
+      }
+      for (int axis = 0; axis < 3; ++axis) {
+        const auto index = static_cast<std::size_t>(axis);
+        out->position_m[index] = reply["position_m"][index].get<double>();
+        out->velocity_m_s[index] = reply["velocity_m_s"][index].get<double>();
+      }
+      set_status("active");
+      return true;
+    } catch (const std::exception& exception) {
+      const std::string message = std::string("invalid SPICE plugin reply: ") + exception.what();
+      spice_status_ = "SPICE: error: " + message;
+      if (provider_error != nullptr) {
+        *provider_error = message;
+      }
+      return false;
+    }
+  });
+
+  spice_enabled_ = true;
+  spice_status_ = "SPICE: active calls=0";
+  if (spice_label_ != nullptr) {
+    spice_label_->setText(QString::fromStdString(spice_status_));
+  }
+  if (spice_box_ != nullptr) {
+    QSignalBlocker blocker(spice_box_);
+    spice_box_->setChecked(true);
+  }
+  if (error != nullptr) {
+    error->clear();
+  }
+  statusBar()->showMessage(QString::fromStdString(spice_status_));
+  if (properties_ != nullptr) {
+    refresh_properties();
+  }
+  return true;
+}
+
+void StudioWindow::disable_spice() {
+  world_.clear_ephemeris_provider();
+  spice_enabled_ = false;
+  spice_host_.reset();
+  spice_status_ = "SPICE: off";
+  if (spice_label_ != nullptr) {
+    spice_label_->setText(QString::fromStdString(spice_status_));
+  }
+  if (spice_box_ != nullptr) {
+    QSignalBlocker blocker(spice_box_);
+    spice_box_->setChecked(false);
+  }
+  statusBar()->showMessage(QString::fromStdString(spice_status_));
+  if (properties_ != nullptr) {
+    refresh_properties();
+  }
+}
+
+void StudioWindow::apply_spice_from_ui() {
+  if (spice_manifest_edit_ == nullptr || spice_kernels_edit_ == nullptr ||
+      spice_et0_edit_ == nullptr || spice_observer_edit_ == nullptr) {
+    return;
+  }
+  const std::string manifest = spice_manifest_edit_->text().trimmed().toStdString();
+  const std::vector<std::string> kernels =
+      split_kernel_list(spice_kernels_edit_->text().toStdString());
+  const double et0 = std::atof(spice_et0_edit_->text().trimmed().toStdString().c_str());
+  const std::string observer = spice_observer_edit_->text().trimmed().toStdString();
+  std::string error;
+  (void)enable_spice(manifest, kernels, et0, observer, &error);
 }
 
 void StudioWindow::configure_environment() {
@@ -318,19 +666,94 @@ double StudioWindow::commanded_joint_torque(int joint) const {
   return world_.joint_torque("entity/model", static_cast<std::size_t>(joint));
 }
 void StudioWindow::advance(int steps) {
+  bool step_failed = false;
   for (int i = 0; i < steps; ++i) {
     std::string error;
     if (!world_.step(kStepSeconds, &error)) {
       statusBar()->showMessage(QString::fromStdString("step failed: " + error));
+      step_failed = true;
       break;
     }
   }
   steps_ = static_cast<long long>(world_.step_index());
+  if (step_failed) {
+    demo_active_ = false;
+    playing_ = false;
+    if (play_button_ != nullptr) {
+      play_button_->setText(QStringLiteral("Play"));
+    }
+  } else if (demo_active_ && steps_ >= demo_target_steps_) {
+    demo_active_ = false;
+    playing_ = false;
+    if (play_button_ != nullptr) {
+      play_button_->setText(QStringLiteral("Play"));
+    }
+    statusBar()->showMessage(
+        QStringLiteral("demo complete: %1 ms simulated").arg(demo_target_steps_));
+  }
+  update_demo_progress();
+  if (spice_label_ != nullptr) {
+    spice_label_->setText(QString::fromStdString(spice_status_));
+  }
   timeline_->setValue(static_cast<int>(steps_ % 60001));
   step_label_->setText(
       QStringLiteral("t = %1 s").arg(static_cast<double>(steps_) * kStepSeconds, 0, 'f', 3));
   update_scene();
   refresh_properties();
+}
+
+void StudioWindow::start_demo_run(int steps) {
+  if (steps <= 0) {
+    return;
+  }
+  reset_dynamics();
+  world_.reset();
+  configure_environment();
+  initialize_world();
+  steps_ = 0;
+  if (timeline_ != nullptr) {
+    timeline_->setValue(0);
+  }
+  pid_target_value_ = 0.2;
+  if (pid_target_ != nullptr) {
+    QSignalBlocker blocker(pid_target_);
+    pid_target_->setValue(20);
+  }
+  set_pid_enabled(true);
+  if (pid_box_ != nullptr) {
+    QSignalBlocker blocker(pid_box_);
+    pid_box_->setChecked(true);
+  }
+  set_joint_torque(0, 0.0);
+  demo_active_ = true;
+  demo_target_steps_ = steps;
+  playing_ = true;
+  if (play_button_ != nullptr) {
+    play_button_->setText(QStringLiteral("Pause"));
+  }
+  update_demo_progress();
+  update_scene();
+  refresh_properties();
+  statusBar()->showMessage(QStringLiteral("demo run: %1 ms (PID joint1 -> 0.2 rad)").arg(steps));
+}
+
+void StudioWindow::update_demo_progress() {
+  if (demo_label_ == nullptr || demo_progress_ == nullptr) {
+    return;
+  }
+  if (demo_target_steps_ <= 0) {
+    demo_label_->setText(QStringLiteral("demo: idle"));
+    demo_progress_->setValue(0);
+    return;
+  }
+  const long long current = static_cast<long long>(world_.step_index());
+  const long long total = demo_target_steps_;
+  const int percent = static_cast<int>(std::min<long long>(100, current * 100 / total));
+  demo_progress_->setValue(percent);
+  const QString state =
+      demo_active_ ? QStringLiteral("running")
+                   : (current >= total ? QStringLiteral("done") : QStringLiteral("stopped"));
+  demo_label_->setText(QStringLiteral("demo: %1 %2/%3 ms").arg(state).arg(current).arg(total));
 }
 
 bool StudioWindow::toggle_play() {
@@ -397,6 +820,13 @@ void StudioWindow::update_scene() {
   scene_ = scene;
   if (viewport_ != nullptr) {
     static_cast<Viewport*>(viewport_)->set_scene(scene);
+    QString overlay = QString::fromStdString(spice_status_);
+    if (demo_target_steps_ > 0) {
+      overlay += QStringLiteral(" | demo %1/%2 ms")
+                     .arg(static_cast<long long>(world_.step_index()))
+                     .arg(demo_target_steps_);
+    }
+    static_cast<Viewport*>(viewport_)->set_overlay_text(overlay);
   }
 }
 
@@ -407,6 +837,7 @@ void StudioWindow::refresh_properties() {
   properties_->addItem(QStringLiteral("joints: %1").arg(model_->joints.size()));
   properties_->addItem(QStringLiteral("dof: %1").arg(assembly_->nv()));
   properties_->addItem(QStringLiteral("step: %1").arg(steps_));
+  properties_->addItem(QStringLiteral("spice: %1").arg(QString::fromStdString(spice_status_)));
   properties_->addItem(
       QStringLiteral("time: %1 s").arg(static_cast<double>(steps_) * kStepSeconds));
 }

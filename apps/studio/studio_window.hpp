@@ -10,6 +10,7 @@
 #ifndef SRSP_STUDIO_STUDIO_WINDOW_HPP
 #define SRSP_STUDIO_STUDIO_WINDOW_HPP
 
+#include <srsp/core/plugin_host.hpp>
 #include <srsp/core/world.hpp>
 #include <srsp/dynamics/assembly_dynamics.hpp>
 #include <srsp/dynamics/control.hpp>
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <QImage>
 #include <QMainWindow>
@@ -30,7 +32,9 @@
 #include "qt_renderer.hpp"
 
 class QLabel;
+class QLineEdit;
 class QListWidget;
+class QProgressBar;
 class QPushButton;
 class QCheckBox;
 class QSlider;
@@ -51,6 +55,18 @@ class StudioWindow final : public QMainWindow {
 
   /** @brief Advances the simulation by @p steps fixed 1 ms steps. */
   void advance(int steps);
+
+  /**
+   * @brief Starts a deterministic demo run: reset world/dynamics, drive joint 1
+   *        to 0.2 rad with the built-in PID and play until @p steps 1 ms ticks.
+   */
+  void start_demo_run(int steps);
+
+  /** @brief True while the demo run is still playing. */
+  [[nodiscard]] bool demo_active() const noexcept { return demo_active_; }
+
+  /** @brief Number of 1 ms ticks the current demo run targets (0 when never run). */
+  [[nodiscard]] long long demo_target_steps() const noexcept { return demo_target_steps_; }
 
   /** @brief Toggles playback; returns the new state. */
   bool toggle_play();
@@ -88,6 +104,26 @@ class StudioWindow final : public QMainWindow {
   /** @brief Sets the joint 1 target in radians. */
   void set_pid_target(double target);
 
+  /**
+   * @brief Loads the SPICE environment plugin and routes World ephemeris to it.
+   *
+   * Initialises the plugin with the supplied LSK and SPK kernels and installs
+   * a World ephemeris provider (observer body at the origin, SUN/MOON queried
+   * relative to it; et = et0 + simulation time). Returns false and sets
+   * @p error when the manifest or kernels cannot be loaded.
+   */
+  bool enable_spice(const std::string& manifest, const std::vector<std::string>& kernels,
+                    double et0, const std::string& observer, std::string* error);
+
+  /** @brief Disables the SPICE ephemeris provider and unloads the plugin. */
+  void disable_spice();
+
+  /** @brief True while the SPICE plugin provider is installed on the World. */
+  [[nodiscard]] bool spice_enabled() const noexcept { return spice_enabled_; }
+
+  /** @brief Last SPICE UI status message (for the panel label and self-test). */
+  [[nodiscard]] const std::string& spice_status() const noexcept { return spice_status_; }
+
   /** @brief Joint position in radians (q[7 + joint]). */
   [[nodiscard]] double joint_position(int joint) const;
 
@@ -112,7 +148,9 @@ class StudioWindow final : public QMainWindow {
   void build_panels();
   void refresh_properties();
   void update_scene();
+  void update_demo_progress();
   void on_timeline_moved(int value);
+  void apply_spice_from_ui();
   void apply_camera();
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
@@ -129,6 +167,12 @@ class StudioWindow final : public QMainWindow {
   void initialize_world();
 
   srsp::core::World world_;
+  std::unique_ptr<srsp::core::PluginHost> spice_host_;
+  bool spice_enabled_ = false;
+  double spice_et0_ = 0.0;
+  std::string spice_observer_ = "EARTH";
+  std::string spice_status_ = "SPICE: off";
+  std::uint64_t spice_provider_calls_ = 0;
   std::unique_ptr<srsp::dynamics::AssemblyDynamics> assembly_;
   Eigen::VectorXd q_;
   Eigen::VectorXd v_;
@@ -153,6 +197,17 @@ class StudioWindow final : public QMainWindow {
   double pid_target_value_ = 0.0;
   srsp::dynamics::PidController pid_{{40.0, 1.0, 5.0}, 30.0};
   QLabel* step_label_ = nullptr;
+  QPushButton* demo_button_ = nullptr;
+  QProgressBar* demo_progress_ = nullptr;
+  QLabel* demo_label_ = nullptr;
+  bool demo_active_ = false;
+  long long demo_target_steps_ = 0;
+  QLineEdit* spice_manifest_edit_ = nullptr;
+  QLineEdit* spice_kernels_edit_ = nullptr;
+  QLineEdit* spice_et0_edit_ = nullptr;
+  QLineEdit* spice_observer_edit_ = nullptr;
+  QCheckBox* spice_box_ = nullptr;
+  QLabel* spice_label_ = nullptr;
   QPushButton* play_button_ = nullptr;
   bool playing_ = false;
   long long steps_ = 0;

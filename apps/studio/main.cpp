@@ -344,6 +344,13 @@ int run_ui_selftest(int argc, char** argv) {
     std::fprintf(stderr, "FAIL: step count %lld\n", window.step_count());
     return 1;
   }
+  if (std::getenv("SRSP_SPICE_MANIFEST") != nullptr) {
+    if (!window.spice_enabled() || window.spice_status().find("active") == std::string::npos) {
+      std::fprintf(stderr, "FAIL: SPICE provider not active (%s)\n", window.spice_status().c_str());
+      return 1;
+    }
+    std::printf("PASS: SPICE provider active (%s)\n", window.spice_status().c_str());
+  }
   if (use_rhi) {
     // Offscreen platform: a hidden widget never paints, so drive the RHI path
     // directly instead of relying on paintEvent.
@@ -392,6 +399,17 @@ int run_ui_selftest(int argc, char** argv) {
     return 1;
   }
   std::printf("PASS: scene matches the world environment\n");
+  window.start_demo_run(200);
+  if (!window.demo_active() || !window.playing() || window.demo_target_steps() != 200) {
+    std::fputs("FAIL: demo run did not start\n", stderr);
+    return 1;
+  }
+  window.advance(200);
+  if (window.demo_active() || window.playing() || window.step_count() != 200) {
+    std::fputs("FAIL: demo run did not finish at its target\n", stderr);
+    return 1;
+  }
+  std::printf("PASS: demo run 200 ms completed and stopped\n");
   std::printf("PASS: studio panels wired (bodies=%d, joints=%d, timeline=%d)\n",
               window.tree_body_count(), window.tree_joint_count(), window.timeline_maximum());
   return 0;
@@ -434,6 +452,8 @@ int main(int argc, char** argv) {
   StudioWindow window(&renderer, loaded.model);
   window.resize(1280, 720);
   window.show();
+  window.start_demo_run(5000);
+  std::printf("studio demo: auto-run 5000 ms started; use Pause/Step or Run demo to repeat.\n");
 
   CameraView camera;
   camera.eye[1] = -12.0;
@@ -449,7 +469,7 @@ int main(int argc, char** argv) {
   auto* timer = new QTimer(&window);
   QObject::connect(timer, &QTimer::timeout, &window, [&window] {
     if (window.playing()) {
-      window.advance(1);
+      window.advance(16);
     } else {
       window.update();
     }
